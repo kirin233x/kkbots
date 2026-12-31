@@ -41,12 +41,12 @@ function Stream({ text, live, names, fromStart }) {
   const shown = useRef(null)
   const raf = useRef(0)
   const [settled, setSettled] = useState(!live)
-  if (shown.current === null) shown.current = live && !fromStart || calm() ? text.length : live ? 0 : text.length
-  if (shown.current > text.length) shown.current = text.length
+  if (shown.current === null) shown.current = live && fromStart ? 0 : text.length
+  // 系统开了「减弱动态效果」时来多少显示多少。
+  if (calm() || shown.current > text.length) shown.current = text.length
   const goal = useRef(text)
   goal.current = text
   useEffect(() => {
-    if (calm()) { shown.current = text.length; return }
     if (raf.current || shown.current >= text.length) return
     let last = performance.now()
     let drawn = 0
