@@ -126,9 +126,14 @@ func desktop() error {
 	menu.AddRole(application.WindowMenu)
 	wapp.Menu.SetApplicationMenu(menu)
 
+	// 网页画出来之前的底色，和界面的深浅色一致，打开时不闪。
+	backdrop := application.NewRGB(244, 244, 245)
+	if t := a.Core.State().Settings.Theme; t == "dark" || t != "light" && systemDark() {
+		backdrop = application.NewRGB(12, 12, 13)
+	}
 	window = wapp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "kkbots", Width: 1180, Height: 800, MinWidth: 780, MinHeight: 520, URL: "/",
-		BackgroundColour: application.NewRGB(18, 19, 23),
+		BackgroundColour: backdrop,
 		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
 	})
 	// 关窗口只是藏起来，任务继续跑。

@@ -1,14 +1,21 @@
 // 右侧面板：任务和详情。
-import { html, useState, useEffect } from '../vendor/preact-htm.js'
+import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
 import { store, set, act, bot, name, backendName } from './store.js'
-import { Icon, Avatar, confirm, time } from './ui.js'
+import { Icon, Segments, confirm, time } from './ui.js'
+import { Avatar, moodOf } from './shape.js'
+import { Items, useAutoHeight, useFocus } from './motion.js'
+import { Reply } from './cards.js'
 import { Markdown } from './markdown.js'
 
-export const statusText = { todo: '待办', doing: '进行中', waiting: '等你', review: '待验收', done: '完成' }
+export const statusText = { todo: '待办', doing: '进行中', waiting: '等你', review: '等你验收', done: '完成' }
 
-function TaskCard({ t, open, onToggle }) {
+// Mark 用一个小圆表示进度：空、转、半、满。
+const Mark = ({ status, busy }) => html`<span class=${`mark ${status}${busy ? ' busy' : ''}`} aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><circle class="arc" cx="8" cy="8" r="6" pathLength="1"/><path d="M5.200 8.200l2 2 3.700-4.200" pathLength="1"/></svg></span>`
+
+function Task({ t, open, onToggle }) {
   const [rejecting, setRejecting] = useState(false)
-  const [reason, setReason] = useState('')
+  const box = useRef()
+  useAutoHeight(box)
   const live = store.state.runs.find(r => r.taskId === t.id)
   const card = store.state.cards.find(k => k.taskId === t.id && k.kind !== 'review')
   const status = live?.status === 'queued' ? '排队中' : live?.status === 'held' ? '等你放行' : statusText[t.status]
@@ -17,33 +24,28 @@ function TaskCard({ t, open, onToggle }) {
     setTimeout(() => document.getElementById(card.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60)
   }
   const remove = async () => {
-    if (await confirm('删除任务', `删除任务 #${t.num}「${t.title}」？聊天记录保留。`, '删除', true)) act('deleteTask', { id: t.id })
+    if (await confirm('删除任务', `删除「${t.title}」？聊天记录保留。`, '删除', true)) act('deleteTask', { id: t.id })
   }
-  return html`<div class=${'task ' + t.status + (open ? ' open' : '')}>
+  return html`<div class=${'task ' + t.status + (open ? ' open' : '')} ref=${box}>
     <button class="task-head" onClick=${onToggle} aria-expanded=${open}>
-      <${Avatar} id=${t.assignee} size=${28} working=${live?.status === 'running'}/>
-      <span class="task-main">
-        <span class="task-title"><span class="muted">#${t.num}</span> ${t.title}</span>
-        <span class="task-sub"><span class=${'pill ' + t.status}>${status}</span><span class="muted">${name(t.assignee)}</span>${t.changed && html`<span class="muted">有改动</span>`}</span>
-      </span>
+      <${Mark} status=${t.status} busy=${live?.status === 'running'}/>
+      <span class="task-main"><span class="task-title">${t.title}</span><span class="task-sub">${name(t.assignee)} · ${status}</span></span>
     </button>
     ${open && html`<div class="task-body">
-      ${t.detail && html`<p class="detail">${t.detail}</p>`}
+      ${t.detail && html`<p>${t.detail}</p>`}
       ${t.note && html`<p class="note">${t.note}</p>`}
       ${t.result && html`<div class="result"><${Markdown} text=${t.result}/></div>`}
-      <p class="muted small">${t.creator === 'user' ? '你' : name(t.creator)}建于 ${time(t.created)}</p>
-      ${rejecting ? html`<form class="reject" onSubmit=${async e => { e.preventDefault(); if (await act('rejectTask', { id: t.id, text: reason })) { setRejecting(false); setReason('') } }}>
-          <input autofocus placeholder="哪里不行？" value=${reason} onInput=${e => setReason(e.target.value)}/>
-          <button class="danger">打回</button><button type="button" class="ghost" onClick=${() => setRejecting(false)}>取消</button>
-        </form>` : html`<div class="card-actions">
+      ${rejecting ? html`<${Reply} focus=${true} placeholder="哪里不行？" action="打回" danger=${true} onSend=${async text => { if (await act('rejectTask', { id: t.id, text })) setRejecting(false) }} onCancel=${() => setRejecting(false)}/>` : html`<div class="actions">
         ${t.status === 'review' && html`<button class="primary" onClick=${() => act('approveTask', { id: t.id })}>通过</button><button onClick=${() => setRejecting(true)}>打回</button>`}
         ${card && html`<button class="primary" onClick=${jump}>去处理</button>`}
         ${!live && !card && (t.status === 'todo' || t.status === 'waiting') && html`<button onClick=${() => act('startTask', { id: t.id })}>开始</button>`}
         ${!live && (t.status === 'todo' || t.status === 'waiting') && html`<button onClick=${() => act('approveTask', { id: t.id })}>标为完成</button>`}
         ${live && html`<button onClick=${() => act('stopTask', { id: t.id })}>停止</button>`}
-        ${t.lastRun && html`<button class="ghost" onClick=${() => set({ modal: { type: 'log', runId: t.lastRun, live: !!live } })}>过程</button>`}
-        <button class="ghost" onClick=${remove}>删除</button>
+        <span class="spacer"></span>
+        ${t.lastRun && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: t.lastRun, live: !!live } })}>过程</button>`}
+        <button class="quiet" onClick=${remove}>删除</button>
       </div>`}
+      <p class="faint">#${t.num}　${t.creator === 'user' ? '你' : name(t.creator)}建于 ${time(t.created)}</p>
     </div>`}
   </div>`
 }
@@ -52,37 +54,30 @@ function NewTask({ c, onDone }) {
   const [title, setTitle] = useState('')
   const [detail, setDetail] = useState('')
   const [assignee, setAssignee] = useState(c.leader || c.members[0])
+  const field = useFocus()
   const submit = async e => {
     e.preventDefault()
-    if (await act('createTask', { chatId: c.id, title, detail, assignee })) onDone()
+    if (title.trim() && await act('createTask', { chatId: c.id, title, detail, assignee })) onDone()
   }
   return html`<form class="new-task" onSubmit=${submit}>
-    <input autofocus placeholder="要做什么" value=${title} onInput=${e => setTitle(e.target.value)}/>
-    <textarea rows="3" placeholder="说明和验收标准（选填）" value=${detail} onInput=${e => setDetail(e.target.value)}></textarea>
-    <div class="line">
-      <select value=${assignee} onChange=${e => setAssignee(e.target.value)} aria-label="执行者">
-        ${c.members.filter(bot).map(id => html`<option value=${id} selected=${id === assignee}>交给 ${name(id)}</option>`)}
-      </select>
-      <span class="spacer"></span>
-      <button type="button" class="ghost" onClick=${onDone}>取消</button>
-      <button class="primary" disabled=${!title.trim()}>开工</button>
-    </div>
+    <input ref=${field} class="bare" placeholder="要做什么" value=${title} onInput=${e => setTitle(e.target.value)}/>
+    <textarea class="bare" rows="2" placeholder="说明和验收标准（选填）" value=${detail} onInput=${e => setDetail(e.target.value)}></textarea>
+    <div class="pick-one">${c.members.filter(bot).map(id => html`<button type="button" aria-pressed=${id === assignee} title=${'交给' + name(id)} onClick=${() => setAssignee(id)}><${Avatar} id=${id} size=${24}/>${id === assignee && html`<span>${name(id)}</span>`}</button>`)}</div>
+    <div class="actions"><button class="primary" disabled=${!title.trim()}>开工</button><button type="button" class="quiet" onClick=${onDone}>取消</button></div>
   </form>`
 }
 
 function Tasks({ c }) {
   const [open, setOpen] = useState(null)
   const [adding, setAdding] = useState(false)
-  const [showDone, setShowDone] = useState(false)
-  const tasks = store.state.tasks.filter(t => t.chatId === c.id)
-  const group = status => tasks.filter(t => t.status === status).sort((a, b) => b.num - a.num)
-  const card = t => html`<${TaskCard} key=${t.id} t=${t} open=${open === t.id} onToggle=${() => setOpen(open === t.id ? null : t.id)}/>`
-  const done = group('done')
+  const top = useRef()
+  useAutoHeight(top)
+  const rank = ['review', 'waiting', 'doing', 'todo', 'done']
+  const tasks = store.state.tasks.filter(t => t.chatId === c.id).sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status) || b.num - a.num)
   return html`<div class="panel-body">
-    ${adding ? html`<${NewTask} c=${c} onDone=${() => setAdding(false)}/>` : html`<button class="add" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${16}/> 新建任务</button>`}
-    ${!tasks.length && !adding && html`<p class="muted center">还没有任务。<br/>让 bot 做点要花时间的事，它会出现在这里。</p>`}
-    ${['review', 'waiting', 'doing', 'todo'].map(s => group(s).length > 0 && html`<h4>${statusText[s]} · ${group(s).length}</h4>${group(s).map(card)}`)}
-    ${done.length > 0 && html`<h4><button class="fold" onClick=${() => setShowDone(!showDone)}>${showDone ? '▾' : '▸'} 完成 · ${done.length}</button></h4>${showDone && done.map(card)}`}
+    <div ref=${top}>${adding ? html`<${NewTask} c=${c} onDone=${() => setAdding(false)}/>` : html`<button class="add" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${16}/>新建任务</button>`}</div>
+    ${!tasks.length && !adding && html`<p class="blank">要花时间的事会出现在这里。</p>`}
+    <${Items} items=${tasks} render=${t => html`<${Task} t=${t} open=${open === t.id} onToggle=${() => setOpen(open === t.id ? null : t.id)}/>`}/>
   </div>`
 }
 
@@ -95,54 +90,39 @@ function Info({ c }) {
     else setFiles(null)
   }, [c.id, notices, store.modal])
   if (b) {
+    const open = tab => () => set({ modal: { type: 'bot', id: b.id, tab } })
     return html`<div class="panel-body info">
-      <div class="hero"><${Avatar} id=${b.id} size=${64}/><h3>${b.name}</h3><p class="muted">${b.intro}</p></div>
-      <dl>
-        <dt>后端</dt><dd>${backendName(b.backend)}${b.model ? ' · ' + b.model : ''}</dd>
-        <dt>工作目录</dt><dd class="path">${b.workdir}</dd>
-      </dl>
-      <div class="card-actions">
-        <button class="primary" onClick=${() => set({ modal: { type: 'bot', id: b.id } })}>编辑</button>
-        <button onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'soul' } })}>人格</button>
-        <button onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'memory' } })}>记忆</button>
-        ${store.host && html`<button onClick=${() => act('reveal', { id: b.id })}>打开文件夹</button>`}
+      <div class="portrait"><${Avatar} id=${b.id} size=${84} mood=${moodOf(b.id)} live=${true} watch=${true}/><h3>${b.name}</h3><p>${b.intro}</p></div>
+      <div class="links">
+        <button onClick=${open('profile')}>资料<span>${backendName(b.backend)}${b.model ? ' · ' + b.model : ''}</span><${Icon} name="right" size=${14}/></button>
+        <button onClick=${open('soul')}>人格<${Icon} name="right" size=${14}/></button>
+        <button onClick=${open('memory')}>记忆<span>${files?.memory?.trim() ? files.memory.trim().split('\n').filter(l => /^\s*[-*]/.test(l)).length + ' 条' : '还没有'}</span><${Icon} name="right" size=${14}/></button>
+        <button onClick=${open('skills')}>技能<span>${files?.skills?.length ? files.skills.length + ' 个' : '还没有'}</span><${Icon} name="right" size=${14}/></button>
+        ${store.host && html`<button onClick=${() => act('reveal', { id: b.id })}>打开文件夹<${Icon} name="right" size=${14}/></button>`}
       </div>
-      <h4>记忆</h4>
-      ${files?.memory?.trim() ? html`<div class="memory"><${Markdown} text=${files.memory}/></div>` : html`<p class="muted small">还没有。对它说「记住……」就会记下来。</p>`}
-      ${files?.skills?.length > 0 && html`<h4>技能</h4><ul class="skills">${files.skills.map(s => html`<li><b>${s.name}</b><span class="muted">${s.summary}</span></li>`)}</ul>`}
+      <p class="faint path">${b.workdir}</p>
     </div>`
   }
   const remove = async () => {
     if (await confirm('解散群聊', `解散「${c.name}」？群里的聊天记录和任务会删掉，成员不受影响。`, '解散', true)) act('deleteGroup', { id: c.id })
   }
   return html`<div class="panel-body info">
-    <h4>成员</h4>
-    ${c.members.filter(bot).map(id => {
-      const m = bot(id)
-      const running = store.state.runs.some(r => r.botId === id && r.status === 'running')
-      return html`<button class="member" key=${id} onClick=${() => set({ modal: { type: 'bot', id } })}>
-        <${Avatar} id=${id} size=${32} working=${running}/>
-        <span><b>${m.name}${id === c.leader ? html` <span class="pill">主 bot</span>` : ''}</b><span class="muted small">${running ? '正在忙' : m.intro}</span></span>
-      </button>`
-    })}
-    <div class="card-actions">
-      <button class="primary" onClick=${() => set({ modal: { type: 'group', id: c.id } })}>编辑群聊</button>
-      <button class="ghost" onClick=${remove}>解散</button>
-    </div>
-    <p class="muted small">在群里写 @名字 点名；@所有人 每个都回答；不点名时主 bot 回答。成员之间互相点名超过上限会停下来问你。</p>
+    ${c.members.filter(bot).map(id => html`<button class="member" key=${id} onClick=${() => set({ modal: { type: 'bot', id, tab: 'profile' } })}>
+      <${Avatar} id=${id} size=${34} mood=${moodOf(id)} live=${true} watch=${true}/>
+      <span><b>${bot(id).name}</b><small>${id === c.leader ? '牵头 · ' : ''}${bot(id).intro}</small></span>
+    </button>`)}
+    <div class="actions"><button onClick=${() => set({ modal: { type: 'group', id: c.id } })}>编辑群聊</button><button class="quiet" onClick=${remove}>解散</button></div>
+    <p class="faint">不点名时由牵头的回答；@名字 找某一个，@所有人 每个都回答。</p>
   </div>`
 }
 
-export function Panel({ c }) {
-  if (!store.panel) return null
-  return html`<aside class="panel">
-    <header>
-      <div class="tabs">
-        <button class=${store.panel === 'tasks' ? 'on' : ''} onClick=${() => set({ panel: 'tasks' })}>任务</button>
-        <button class=${store.panel === 'info' ? 'on' : ''} onClick=${() => set({ panel: 'info' })}>详情</button>
-      </div>
-      <button class="ghost" aria-label="收起" onClick=${() => set({ panel: null })}><${Icon} name="close"/></button>
+export function Panel({ c, kind }) {
+  return html`<aside class="panel"><div class="panel-in">
+    <header class="top">
+      <${Segments} label="面板" value=${kind} options=${[['tasks', '任务'], ['info', '详情']]} onChange=${panel => set({ panel })}/>
+      <span class="spacer"></span>
+      <button class="tool" aria-label="收起" onClick=${() => set({ panel: null })}><${Icon} name="close"/></button>
     </header>
-    ${store.panel === 'tasks' ? html`<${Tasks} key=${c.id} c=${c}/>` : html`<${Info} key=${c.id} c=${c}/>`}
-  </aside>`
+    ${kind === 'tasks' ? html`<${Tasks} key=${'t' + c.id} c=${c}/>` : html`<${Info} key=${'i' + c.id} c=${c}/>`}
+  </div></aside>`
 }

@@ -1,58 +1,52 @@
 // 通用小部件。
-import { html, useLayoutEffect, useRef, useState } from '../vendor/preact-htm.js'
-import { store, set, bot } from './store.js'
+import { html, useLayoutEffect, useEffect, useRef, useState } from '../vendor/preact-htm.js'
+import { store, set } from './store.js'
+import { Glide, Items, Presence, lastPress, useAutoHeight } from './motion.js'
 
 const paths = {
-  plus: 'M12 5v14M5 12h14',
-  close: 'M6 6l12 12M18 6L6 18',
-  send: 'M12 19V5M6 11l6-6 6 6',
-  stop: 'M7 7h10v10H7z',
-  tasks: 'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2',
-  compose: 'M12 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-6M18 4l2 2-8 8H10v-2l8-8z',
-  check: 'M5 12.500l4.500 4.500L19 7',
-  arrow: 'M5 12h14M13 6l6 6-6 6',
-  panel: 'M5 5h14a1 1 0 011 1v12a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1zM15 5v14',
-  book: 'M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3V4zM5 17a3 3 0 013-3h10',
-  gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5',
-  inbox: 'M4 13l2.500-8h11L20 13v6H4v-6zM4 13h5l1 2h4l1-2h5',
-  refresh: 'M20 11a8 8 0 10-1 5M20 5v6h-6',
-  info: 'M12 11v6M12 7.500v.01M12 21a9 9 0 100-18 9 9 0 000 18z',
-  down: 'M12 5v14M6 13l6 6 6-6',
-  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',
-  menu: 'M4 7h16M4 12h16M4 17h16',
+  plus: 'M12 5.5v13M5.500 12h13',
+  close: 'M7 7l10 10M17 7L7 17',
+  up: 'M12 19V5.500M6 11.500l6-6 6 6',
+  check: 'M5.500 12.500l4.300 4.300L18.500 7.500',
+  search: 'M11 17.500a6.500 6.500 0 100-13 6.500 6.500 0 000 13zM19.500 19.500l-3.900-3.900',
+  tasks: 'M4.500 7l1.500 1.500L8.500 5.500M4.500 16l1.500 1.500 2.500-3M12.500 7h7.500M12.500 16h7.500',
+  side: 'M6 5h12a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2zM9.500 5v14',
+  info: 'M12 11.500V16M12 8.200v.01M12 20a8 8 0 100-16 8 8 0 000 16z',
+  fresh: 'M19 12a7 7 0 11-2.200-5.100M19 4.500v3.800h-3.800',
+  down: 'M12 5.500v13M6.500 13l5.500 5.500 5.500-5.500',
+  right: 'M9.500 6l6 6-6 6',
+  minus: 'M6 12h12',
+  group: 'M9 11.500a3 3 0 100-6 3 3 0 000 6zM3.500 18.500c.5-2.800 2.600-4.500 5.500-4.500s5 1.700 5.500 4.500M16 6a2.800 2.800 0 010 5.300M17.500 14.300c1.700.6 2.700 2 3 4.200',
+  gear: 'M4.500 8h8M17.500 8h2M4.500 16h2M11.500 16h8M15 10.300a2.300 2.300 0 100-4.600 2.300 2.300 0 000 4.600zM9 18.300a2.300 2.300 0 100-4.600 2.300 2.300 0 000 4.600z',
+  moon: 'M19 14.500A7.500 7.500 0 019.500 5a7.500 7.500 0 109.500 9.500z',
+  book: 'M6 4.500h12v15H8a2 2 0 01-2-2v-13zM6 17.500a2 2 0 012-2h10',
 }
 
-export const Icon = ({ name, size = 18 }) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${paths[name]}/></svg>`
+export const Icon = ({ name, size = 18, draw = false }) => html`<svg class=${'icon' + (draw ? ' draw' : '')} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${paths[name]} pathLength=${draw ? 1 : undefined}/></svg>`
 
-// Avatar 是一个带名字首字的色球；选了表情就画表情。working 时外圈会转。
-export function Avatar({ id, info, size = 32, working = false }) {
-  if (id === 'user') {
-    const n = store.state.settings.userName || '我'
-    return html`<div class="avatar me" style=${`--s:${size}px`}>${[...n][0]}</div>`
-  }
-  const b = info || bot(id)
-  if (!b) return html`<div class="avatar gone" style=${`--s:${size}px`}>?</div>`
-  return html`<div class=${'avatar' + (working ? ' working' : '') + (b.avatar ? ' plain' : '')} style=${`--s:${size}px;--c:${b.color || '#7d84a8'}`} title=${b.name}>
-    ${b.avatar ? html`<span class="emoji">${b.avatar}</span>` : html`<span class="initial">${([...(b.name || '')][0] || '').toUpperCase()}</span>`}
-  </div>`
-}
-
-export function Modal({ title, onClose, children, footer, wide }) {
+export function Modal({ title, onClose, children, footer, size = '', bare = false, head }) {
   const box = useRef()
+  const body = useRef()
+  useAutoHeight(body)
   // 同步聚焦，弹出后马上打的字不会丢。
   useLayoutEffect(() => {
+    const el = box.current
+    const p = lastPress()
+    if (p) {
+      const r = el.getBoundingClientRect()
+      el.style.transformOrigin = `${p.x - r.left}px ${p.y - r.top}px`
+    }
     const before = document.activeElement
-    const first = box.current.querySelector('[autofocus], input, textarea, select')
-    ;(first || box.current).focus()
-    return () => before?.focus?.()
+    ;(el.querySelector('[autofocus]') || el.querySelector('input:not([type=checkbox]), textarea') || el).focus({ preventScroll: true })
+    return () => before?.isConnected && before.focus?.({ preventScroll: true })
   }, [])
   // 在框里按下、框外松开不算关闭。
   const down = useRef(false)
   return html`<div class="backdrop" onMouseDown=${e => { down.current = e.target === e.currentTarget }}
       onClick=${e => { if (down.current && e.target === e.currentTarget) onClose() }}>
-    <div class=${'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label=${title} tabindex="-1" ref=${box}>
-      <header><h2>${title}</h2><button class="ghost" onClick=${onClose} aria-label="关闭"><${Icon} name="close"/></button></header>
-      <div class="body">${children}</div>
+    <div class=${'modal ' + size} role="dialog" aria-modal="true" aria-label=${title} tabindex="-1" ref=${box}>
+      ${!bare && html`<header>${head || html`<h2>${title}</h2>`}<button class="tool" onClick=${onClose} aria-label="关闭"><${Icon} name="close"/></button></header>`}
+      <div class="body" ref=${body}>${children}</div>
       ${footer && html`<footer>${footer}</footer>`}
     </div>
   </div>`
@@ -65,17 +59,16 @@ export const confirm = (title, text, action, danger) => new Promise(resolve => {
 
 export function ConfirmHost() {
   const c = store.confirm
-  if (!c) return null
   const done = v => { c.resolve(v); set({ confirm: null }) }
-  return html`<${Modal} title=${c.title} onClose=${() => done(false)} footer=${html`
+  return html`<${Presence}>${c && html`<${Modal} title=${c.title} size="small" bare=${true} onClose=${() => done(false)} footer=${html`
       <button onClick=${() => done(false)}>取消</button>
       <button class=${c.danger ? 'danger' : 'primary'} autofocus onClick=${() => done(true)}>${c.action || '确定'}</button>`}>
-    <p class="muted">${c.text}</p>
-  </${Modal}>`
+    <h2>${c.title}</h2><p class="muted">${c.text}</p>
+  </${Modal}>`}</${Presence}>`
 }
 
 export const Toasts = () => html`<div class="toasts" aria-live="polite">
-  ${store.toasts.map(t => html`<div key=${t.id} class=${'toast ' + t.kind}>${t.text}</div>`)}
+  <${Items} items=${store.toasts} render=${t => html`<div class=${'toast ' + t.kind}>${t.kind === 'ok' && html`<${Icon} name="check" size=${15} draw=${true}/>`}${t.text}</div>`}/>
 </div>`
 
 export function time(t) {
@@ -87,10 +80,32 @@ export function time(t) {
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
 }
 
-// useField 给表单用：受控输入加一个提交中状态。
+// Segments 是一排互斥选项，底色会滑过去。
+export const Segments = ({ value, options, onChange, label }) => html`<div class="segments" role="radiogroup" aria-label=${label}>
+  <${Glide}/>${options.map(([v, text]) => html`<button type="button" role="radio" aria-checked=${v === value} data-on=${v === value} onClick=${() => onChange(v)}>${text}</button>`)}
+</div>`
+
+export const Toggle = ({ on, onChange, label }) => html`<button type="button" class="toggle" role="switch" aria-checked=${!!on} aria-label=${label} onClick=${() => onChange(!on)}><i></i></button>`
+
+export function Stepper({ value, min = 1, max = 999, step = 1, onChange, label }) {
+  const [text, setText] = useState(String(value))
+  useEffect(() => setText(String(value)), [value])
+  const commit = v => {
+    const n = Math.min(Math.max(Math.round(+v) || min, min), max)
+    setText(String(n))
+    if (n !== value) onChange(n)
+  }
+  return html`<span class="stepper">
+    <button type="button" aria-label=${label + '减少'} disabled=${value <= min} onClick=${() => commit(value - step)}><${Icon} name="minus" size=${14}/></button>
+    <input inputmode="numeric" aria-label=${label} value=${text} onInput=${e => setText(e.target.value)} onBlur=${() => commit(text)} onKeyDown=${e => e.key === 'Enter' && commit(text)}/>
+    <button type="button" aria-label=${label + '增加'} disabled=${value >= max} onClick=${() => commit(value + step)}><${Icon} name="plus" size=${14}/></button>
+  </span>`
+}
+
+// useForm 给表单用：受控输入加一个提交中状态。
 export function useForm(initial) {
   const [form, setForm] = useState(initial)
   const [busy, setBusy] = useState(false)
-  const bind = key => ({ value: form[key] ?? '', onInput: e => setForm(f => ({ ...f, [key]: e.target.value })) })
+  const bind = key => ({ value: form[key] ?? '', onInput: e => { const v = e.target.value; setForm(f => ({ ...f, [key]: v })) } })
   return { form, setForm, bind, busy, setBusy }
 }

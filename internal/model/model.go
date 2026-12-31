@@ -13,7 +13,7 @@ const (
 type Bot struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
-	Avatar  string    `json:"avatar"` // 一个表情，空着就用应用画的脸
+	Avatar  string    `json:"avatar"` // shape:形状名，或一个表情；空着由界面分一个形状
 	Color   string    `json:"color"`
 	Intro   string    `json:"intro"`
 	Backend string    `json:"backend"`

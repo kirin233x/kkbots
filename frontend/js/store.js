@@ -18,10 +18,14 @@ export const store = {
   chat: saved('chat'),
   panel: saved('panel'), // null | 'tasks' | 'info'
   view: 'chat',          // 'chat' | 'inbox'
+  folded: saved('folded') || false, // 侧栏收起
+  dir: 1,                // 上次切换会话是往下还是往上，决定进场方向
+  create: null,          // 新建 bot 的全屏页
+  launch: null,          // 刚发出的消息从输入框的哪里起飞
+  flight: null,          // 新建的 bot 从哪里飞进会话
   modal: null,
   drafts: saved('drafts') || {},
   toasts: [],
-  focusMessage: null,
 }
 
 const listeners = new Set()
@@ -50,8 +54,9 @@ export function set(patch) {
   Object.assign(store, patch)
   if ('chat' in patch) save('chat', patch.chat)
   if ('panel' in patch) save('panel', patch.panel)
+  if ('folded' in patch) save('folded', patch.folded)
   // 弹窗要马上画出来，不然紧跟着打的字会丢。
-  if (patch.modal) listeners.forEach(f => f())
+  if (patch.modal || patch.create) listeners.forEach(f => f())
   else changed()
 }
 
@@ -76,7 +81,7 @@ export async function act(method, body) {
 export const bot = id => store.state?.bots.find(b => b.id === id)
 export const chat = id => store.state?.chats.find(c => c.id === id)
 // 后端的内部名换成给人看的名字。
-export const backendName = b => ({ claude: 'Claude Code', dsh: 'DeepSeek Harness (dsh)' })[b] || b
+export const backendName = b => ({ claude: 'Claude Code', dsh: 'DeepSeek Harness' })[b] || b
 export const name = id => id === 'user' ? store.state.settings.userName : id === 'system' ? '系统' : bot(id)?.name || '已删除的 bot'
 
 function upsert(list, m) {
@@ -117,8 +122,13 @@ export function markRead() {
   if (c && store.view === 'chat' && !document.hidden && c.lastSeq > c.readSeq) call('read', { chatId: c.id }).catch(() => {})
 }
 
+// 侧栏里从上到下的顺序。
+export const ordered = () => [...store.state.chats.filter(c => c.kind === 'group'), ...store.state.chats.filter(c => c.kind === 'dm')]
+
 export function select(chatId) {
-  set({ chat: chatId, view: 'chat' })
+  const at = id => ordered().findIndex(c => c.id === id)
+  const from = store.view === 'inbox' ? -1 : at(store.chat)
+  set({ chat: chatId, view: 'chat', dir: at(chatId) >= from ? 1 : -1 })
   load(chatId).then(markRead)
 }
 

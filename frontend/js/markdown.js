@@ -1,13 +1,18 @@
 // 很小的 Markdown 渲染器。直接生成虚拟节点，不经过 innerHTML，内容里的标签只会原样显示。
 import { html, useState } from '../vendor/preact-htm.js'
 import { openExternal, copy } from './api.js'
+import { Roll } from './motion.js'
 
 const inlineRe = /(`+)([\s\S]+?)\1|\*\*([^*]+?)\*\*|~~([^~]+?)~~|\*([^*\s][^*]*?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()，。；！？、"'「」]+)/g
 
 const link = (url, label) => html`<a href=${url} onClick=${e => { e.preventDefault(); openExternal(url) }}>${label}</a>`
 
-function mentions(text, names) {
-  if (!names.length || !/[@＠]/.test(text)) return [text]
+// 正在写的时候按词切开，每个词淡入一次。已经出现的词节点不变，不会重播。
+const wordRe = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]{1,2}|[^\s\u3400-\u9fff\u3000-\u303f\uff00-\uffef]+|\s+/g
+const words = (text, fade) => fade && text ? (text.match(wordRe) || []).map(w => html`<span class="w">${w}</span>`) : [text]
+
+function mentions(text, names, fade) {
+  if (!names.length || !/[@＠]/.test(text)) return words(text, fade)
   const out = []
   let last = 0
   for (let i = 0; i < text.length; i++) {
@@ -15,28 +20,28 @@ function mentions(text, names) {
     if (i > 0 && /[A-Za-z0-9._-]/.test(text[i - 1])) continue
     const hit = names.find(n => text.startsWith(n, i + 1))
     if (!hit) continue
-    out.push(text.slice(last, i), html`<span class="mention">@${hit}</span>`)
+    out.push(...words(text.slice(last, i), fade), html`<span class="mention">@${hit}</span>`)
     i += hit.length
     last = i + 1
   }
-  out.push(text.slice(last))
+  out.push(...words(text.slice(last), fade))
   return out
 }
 
-function inline(text, names) {
+function inline(text, names, fade) {
   const out = []
   let last = 0
   for (const m of text.matchAll(inlineRe)) {
-    out.push(...mentions(text.slice(last, m.index), names))
+    out.push(...mentions(text.slice(last, m.index), names, fade))
     last = m.index + m[0].length
-    if (m[2] !== undefined) out.push(html`<code>${m[2]}</code>`)
-    else if (m[3] !== undefined) out.push(html`<strong>${inline(m[3], names)}</strong>`)
-    else if (m[4] !== undefined) out.push(html`<del>${inline(m[4], names)}</del>`)
-    else if (m[5] !== undefined) out.push(html`<em>${inline(m[5], names)}</em>`)
-    else if (m[6] !== undefined) out.push(link(m[7], inline(m[6], names)))
+    if (m[2] !== undefined) out.push(html`<code class=${fade ? 'w' : ''}>${m[2]}</code>`)
+    else if (m[3] !== undefined) out.push(html`<strong>${inline(m[3], names, fade)}</strong>`)
+    else if (m[4] !== undefined) out.push(html`<del>${inline(m[4], names, fade)}</del>`)
+    else if (m[5] !== undefined) out.push(html`<em>${inline(m[5], names, fade)}</em>`)
+    else if (m[6] !== undefined) out.push(link(m[7], inline(m[6], names, fade)))
     else out.push(link(m[8], m[8]))
   }
-  out.push(...mentions(text.slice(last), names))
+  out.push(...mentions(text.slice(last), names, fade))
   return out
 }
 
@@ -48,7 +53,7 @@ function CodeBlock({ code, lang }) {
     setTimeout(() => setDone(false), 1500)
   }
   return html`<div class="code">
-    <div class="code-head"><span>${lang || '代码'}</span><button onClick=${click}>${done ? '已复制' : '复制'}</button></div>
+    <div class="code-head"><span>${lang || '代码'}</span><button onClick=${click}><${Roll} text=${done ? '已复制' : '复制'}/></button></div>
     <pre><code>${code}</code></pre>
   </div>`
 }
@@ -56,13 +61,13 @@ function CodeBlock({ code, lang }) {
 const itemRe = /^(\s*)([-*+]|\d+[.)、])\s+(.*)$/
 const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
 
-export function Markdown({ text, names = [] }) {
+export function Markdown({ text, names = [], fade = false }) {
   const sorted = [...names].sort((a, b) => b.length - a.length)
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
   const out = []
   let para = []
   const flush = () => {
-    if (para.length) out.push(html`<p>${para.flatMap((l, i) => i ? [html`<br/>`, ...inline(l, sorted)] : inline(l, sorted))}</p>`)
+    if (para.length) out.push(html`<p>${para.flatMap((l, i) => i ? [html`<br/>`, ...inline(l, sorted, fade)] : inline(l, sorted, fade))}</p>`)
     para = []
   }
   for (let i = 0; i < lines.length; i++) {
@@ -78,7 +83,7 @@ export function Markdown({ text, names = [] }) {
     const head = line.match(/^(#{1,4})\s+(.*)$/)
     if (head) {
       flush()
-      out.push(html`<div class=${'h h' + head[1].length}>${inline(head[2], sorted)}</div>`)
+      out.push(html`<div class=${'h h' + head[1].length}>${inline(head[2], sorted, fade)}</div>`)
       continue
     }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); out.push(html`<hr/>`); continue }
@@ -93,7 +98,7 @@ export function Markdown({ text, names = [] }) {
         else break
       }
       i--
-      const li = it => html`<li class=${it.depth ? 'sub' : ''}>${inline(it.text, sorted)}</li>`
+      const li = it => html`<li class=${(it.depth ? 'sub' : '') + (fade ? ' w' : '')}>${inline(it.text, sorted, fade)}</li>`
       out.push(items[0].ordered ? html`<ol start=${items[0].start}>${items.map(li)}</ol>` : html`<ul>${items.map(li)}</ul>`)
       continue
     }
@@ -103,8 +108,8 @@ export function Markdown({ text, names = [] }) {
       const rows = []
       for (i += 2; i < lines.length && lines[i].includes('|'); i++) rows.push(cells(lines[i]))
       i--
-      out.push(html`<div class="table"><table><thead><tr>${header.map(c => html`<th>${inline(c, sorted)}</th>`)}</tr></thead>
-        <tbody>${rows.map(r => html`<tr>${r.map(c => html`<td>${inline(c, sorted)}</td>`)}</tr>`)}</tbody></table></div>`)
+      out.push(html`<div class="table"><table><thead><tr>${header.map(c => html`<th>${inline(c, sorted, fade)}</th>`)}</tr></thead>
+        <tbody>${rows.map(r => html`<tr>${r.map(c => html`<td>${inline(c, sorted, fade)}</td>`)}</tr>`)}</tbody></table></div>`)
       continue
     }
     if (/^\s*>/.test(line)) {
@@ -112,7 +117,7 @@ export function Markdown({ text, names = [] }) {
       const body = []
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) body.push(lines[i].replace(/^\s*>\s?/, ''))
       i--
-      out.push(html`<blockquote><${Markdown} text=${body.join('\n')} names=${names}/></blockquote>`)
+      out.push(html`<blockquote><${Markdown} text=${body.join('\n')} names=${names} fade=${fade}/></blockquote>`)
       continue
     }
     if (!line.trim()) { flush(); continue }

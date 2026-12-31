@@ -1,6 +1,8 @@
 import { html, useState, useEffect, useRef, useLayoutEffect } from '../vendor/preact-htm.js'
 import { store, act, draft, bot } from './store.js'
-import { Icon, Avatar } from './ui.js'
+import { Icon } from './ui.js'
+import { Avatar, noticeTyping } from './shape.js'
+import { Glide, Presence, animate, ease } from './motion.js'
 
 // 光标前正在打的 @。
 function mentionAt(text, caret) {
@@ -16,14 +18,21 @@ export function Composer({ c, busy }) {
   const [popup, setPopup] = useState(null)
   const [sending, setSending] = useState(false)
   const box = useRef()
+  const shell = useRef()
 
+  const tall = useRef(0)
   useLayoutEffect(() => {
     const el = box.current
     el.style.height = 'auto'
-    el.style.height = Math.min(el.scrollHeight, 200) + 'px'
+    const h = Math.min(el.scrollHeight, 220)
+    el.style.height = h + 'px'
+    if (tall.current && tall.current !== h) animate(el, [{ height: tall.current + 'px' }, { height: h + 'px' }], 260)
+    tall.current = h
   }, [text])
 
-  useEffect(() => { if (matchMedia('(pointer: fine)').matches) box.current.focus() }, [c.id])
+  // 换会话时换草稿，输入框本身不重建，才能滑到新位置。
+  useLayoutEffect(() => { setText(draft(c.id)); setPopup(null) }, [c.id])
+  useEffect(() => { if (matchMedia('(pointer: fine)').matches && !store.modal && !store.create) box.current.focus({ preventScroll: true }) }, [c.id])
 
   useEffect(() => {
     const fill = e => { update(e.detail); box.current.focus() }
@@ -63,12 +72,14 @@ export function Composer({ c, busy }) {
     const value = text.trim()
     if (!value || sending) return
     setSending(true)
+    store.launch = { rect: box.current.getBoundingClientRect(), text: value, at: performance.now() }
+    animate(shell.current, [{ transform: 'scale(1)' }, { transform: 'scale(.985)' }, { transform: 'scale(1)' }], 420, ease.glide)
     update('')
     setPopup(null)
+    window.dispatchEvent(new CustomEvent('kkbots:sent'))
     const ok = await act('send', { chatId: c.id, text: value })
     if (!ok) update(value)
     setSending(false)
-    window.dispatchEvent(new CustomEvent('kkbots:sent'))
   }
 
   const key = e => {
@@ -87,23 +98,29 @@ export function Composer({ c, busy }) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
   }
 
-  const target = c.kind === 'dm' ? c.name : `主 bot ${bot(c.leader)?.name || ''}`
+  // 一个按钮：有字就发送，没字又有人在忙就停止。
+  const ready = !!text.trim()
+  const mode = ready ? 'send' : busy ? 'stop' : 'idle'
+  const lead = bot(c.leader)?.name
   return html`<div class="composer-wrap">
-    ${popup && html`<div class="mentions" role="listbox">
-      ${popup.items.map((it, i) => html`<button role="option" aria-selected=${i === popup.index} class=${i === popup.index ? 'current' : ''}
-          onMouseDown=${e => { e.preventDefault(); pick(it) }} onMouseEnter=${() => setPopup({ ...popup, index: i })}>
-        ${it.id === 'all' ? html`<span class="avatar all" style="--s:26px">@</span>` : html`<${Avatar} id=${it.id} size=${26}/>`}
-        <b>${it.name}</b><span class="muted">${it.intro}</span>
+    <${Presence} ms=${160}>${popup && html`<div class="mentions" role="listbox">
+      <${Glide}/>
+      ${popup.items.map((it, i) => html`<button role="option" key=${it.id} aria-selected=${i === popup.index} data-on=${i === popup.index}
+          onMouseDown=${e => { e.preventDefault(); pick(it) }} onMouseMove=${() => popup.index !== i && setPopup({ ...popup, index: i })}>
+        ${it.id === 'all' ? html`<span class="at">@</span>` : html`<${Avatar} id=${it.id} size=${24}/>`}
+        <span>${it.name}</span><span class="muted">${it.intro}</span>
       </button>`)}
-    </div>`}
-    <div class="composer">
+    </div>`}</${Presence}>
+    <div class="composer" ref=${shell} onMouseDown=${e => { if (e.target === e.currentTarget) { e.preventDefault(); box.current.focus() } }}>
       <textarea ref=${box} rows="1" value=${text} aria-label="消息"
-        placeholder=${c.kind === 'group' ? `发消息给${target}，@ 指定成员` : `发消息给${target}`}
-        onInput=${e => { update(e.target.value); refresh() }} onKeyDown=${key}
+        placeholder=${c.kind === 'group' ? `交给${lead || '大家'}，或者 @ 某个成员` : `和${c.name}说点什么`}
+        onInput=${e => { update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key}
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
         onClick=${refresh} onBlur=${() => setPopup(null)}></textarea>
-      ${busy && html`<button class="round stop" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><${Icon} name="stop" size=${15}/></button>`}
-      <button class="round send" title="发送（Enter）" aria-label="发送" disabled=${!text.trim()} onClick=${send}><${Icon} name="send" size=${17}/></button>
+      <button class=${'go ' + mode} title=${mode === 'stop' ? '全部停止（⌘.）' : '发送（Enter）'} aria-label=${mode === 'stop' ? '停止' : '发送'}
+        disabled=${mode === 'idle'} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>
+        <${Icon} name="up"/><i></i>
+      </button>
     </div>
   </div>`
 }

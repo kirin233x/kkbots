@@ -501,7 +501,7 @@ func (c *Core) checkBot(id string, in *BotInput) error {
 		return errors.New("请选择后端")
 	}
 	if in.Color == "" {
-		in.Color = "#6e7bf2"
+		in.Color = "ink"
 	}
 	if strings.TrimSpace(in.Workdir) == "" {
 		in.Workdir = c.opt.Workdir

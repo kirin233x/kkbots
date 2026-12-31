@@ -18,6 +18,9 @@ internal/fakellm     假的模型接口，端到端测试用
 e2e/                 真的应用和后端程序接假模型的端到端测试
 internal/shellenv    从登录 shell 读环境变量
 frontend/            界面（Preact + htm，免构建）
+  js/motion.js       动效底座：弹簧曲线、进出场、滑动高亮、高度过渡
+  js/shape.js        bot 的样子：形状、眼睛、各种状态的动作
+  js/create.js       新建 bot 的全屏页
 ```
 
 ## bot 怎么操作应用（不用 MCP）

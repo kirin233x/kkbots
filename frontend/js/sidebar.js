@@ -1,82 +1,79 @@
 import { html, useState, useEffect } from '../vendor/preact-htm.js'
 import { store, set, select, bot } from './store.js'
-import { Icon, Avatar, time } from './ui.js'
+import { Icon } from './ui.js'
+import { Avatar, Cluster, moodOf } from './shape.js'
+import { Glide, Items, Presence } from './motion.js'
 
 export function chatStatus(c) {
   const runs = store.state.runs.filter(r => r.chatId === c.id)
   return {
     working: runs.some(r => r.status === 'running'),
-    busyBots: new Set(runs.filter(r => r.status === 'running').map(r => r.botId)),
     pending: store.state.cards.filter(k => k.chatId === c.id).length,
     unread: c.lastSeq > c.readSeq,
   }
 }
 
-export function ChatAvatar({ c, size = 32, working }) {
-  if (c.kind === 'dm') return html`<${Avatar} id=${c.members[0]} size=${size} working=${working}/>`
-  const ids = c.members.filter(bot).slice(0, 3)
-  return html`<div class=${'stack n' + ids.length} style=${`--s:${size}px`}>
-    ${ids.map(id => html`<${Avatar} key=${id} id=${id} size=${ids.length > 1 ? size * 0.62 : size}/>`)}
-  </div>`
-}
-
 function Row({ c }) {
   const st = chatStatus(c)
   const current = store.view === 'chat' && store.chat === c.id
-  return html`<button class=${'row' + (current ? ' current' : '') + (st.unread && !current ? ' unread' : '')}
+  const id = c.members[0]
+  // 平时只有名字，正在做什么放在悬停提示里。
+  const doing = store.state.runs.filter(r => r.chatId === c.id && r.status === 'running').map(r => store.streams[r.id]?.activity || r.activity).filter(Boolean)[0]
+  return html`<button class=${'row' + (st.unread && !current ? ' unread' : '')} data-on=${current}
+      title=${doing || (c.kind === 'dm' ? bot(id)?.intro : c.members.map(m => bot(m)?.name).filter(Boolean).join('、'))}
       onClick=${() => { select(c.id); set({ sidebar: false }) }}>
-    <${ChatAvatar} c=${c} working=${st.working}/>
-    <span class="row-main">
-      <span class="row-top"><span class="row-name">${c.name}</span><span class="row-time">${c.lastSeq ? time(c.lastAt) : ''}</span></span>
-      <span class="row-sub">
-        <span class="row-preview">${st.working ? html`<span class="working-text">正在处理<span class="dots"><i>.</i><i>.</i><i>.</i></span></span>` : c.preview || (c.kind === 'dm' ? bot(c.members[0])?.intro : '还没有消息')}</span>
-        ${st.pending ? html`<span class="badge">${st.pending}</span>` : st.unread && !current ? html`<span class="dot"></span>` : null}
-      </span>
-    </span>
+    ${c.kind === 'dm' ? html`<${Avatar} id=${id} size=${26} mood=${moodOf(id)} live=${true}/>` : html`<${Cluster} ids=${c.members} size=${26} busy=${st.working}/>`}
+    <span class="row-name">${c.name}</span>
+    ${st.pending ? html`<span class="dot alert" title=${st.pending + ' 件事等你'}></span>` : st.unread && !current ? html`<span class="dot"></span>` : null}
   </button>`
 }
 
-export function Sidebar() {
-  const [menu, setMenu] = useState(false)
+function NewMenu() {
+  const [open, setOpen] = useState(false)
   useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(false)
-    setTimeout(() => window.addEventListener('click', close), 0)
-    return () => window.removeEventListener('click', close)
-  }, [menu])
+    if (!open) return
+    const close = () => setOpen(false)
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); close() } }
+    const t = setTimeout(() => window.addEventListener('click', close), 0)
+    window.addEventListener('keydown', key, true)
+    return () => { clearTimeout(t); window.removeEventListener('click', close); window.removeEventListener('keydown', key, true) }
+  }, [open])
+  return html`<div class="menu-wrap">
+    <button class=${'tool' + (open ? ' turned' : '')} title="新建" aria-label="新建" aria-expanded=${open} onClick=${() => setOpen(!open)}><${Icon} name="plus"/></button>
+    <${Presence} ms=${160}>${open && html`<div class="menu" role="menu">
+      <button role="menuitem" onClick=${() => set({ create: {} })}>新建 bot</button>
+      <button role="menuitem" onClick=${() => set({ modal: { type: 'group' } })}>新建群聊</button>
+    </div>`}</${Presence}>
+  </div>`
+}
+
+export function Sidebar() {
   const { chats, cards } = store.state
   const groups = chats.filter(c => c.kind === 'group')
   const dms = chats.filter(c => c.kind === 'dm')
-  return html`<aside class=${'sidebar' + (store.sidebar ? ' open' : '')}>
-    <div class="brand">
-      <b>kkbots</b>
+  // 没有事等你时，这一行不出现。
+  const inbox = cards.length || store.view === 'inbox' ? [{ id: 'inbox' }] : []
+  const row = c => html`<${Row} c=${c}/>`
+  return html`<aside class=${'sidebar' + (store.sidebar ? ' open' : '')} inert=${store.folded && !store.sidebar}><div class="side-in">
+    <div class="side-top">
+      <button class="tool" title="收起侧栏（⌘\\）" aria-label="收起侧栏" onClick=${() => set({ folded: true, sidebar: false })}><${Icon} name="side"/></button>
       <span class="spacer"></span>
-      <div class="menu-wrap">
-        <button class="ghost" title="新建" aria-label="新建" onClick=${() => setMenu(!menu)}><${Icon} name="compose" size=${17}/></button>
-        ${menu && html`<div class="menu">
-          <button onClick=${() => set({ modal: { type: 'bot' } })}>新建 bot</button>
-          <button onClick=${() => set({ modal: { type: 'group' } })}>新建群聊</button>
-        </div>`}
-      </div>
+      <button class="tool" title="查找（⌘K）" aria-label="查找" onClick=${() => set({ modal: { type: 'switcher' } })}><${Icon} name="search"/></button>
+      <${NewMenu}/>
     </div>
-    <button class="search" aria-label="查找会话" onClick=${() => set({ modal: { type: 'switcher' } })}>
-      <${Icon} name="search" size=${14}/><span>查找</span><kbd>${document.body.classList.contains('mac') ? '⌘K' : 'Ctrl K'}</kbd>
-    </button>
     <nav>
-      <button class=${'row inbox' + (store.view === 'inbox' ? ' current' : '')} onClick=${() => set({ view: 'inbox', sidebar: false })}>
-        <span class="inbox-icon"><${Icon} name="inbox" size=${17}/></span>
-        <span class="row-main"><span class="row-name">需要你处理</span></span>
-        ${cards.length ? html`<span class="badge">${cards.length}</span>` : null}
-      </button>
-      ${groups.length > 0 && html`<h3>群聊</h3>`}
-      ${groups.map(c => html`<${Row} key=${c.id} c=${c}/>`)}
-      ${dms.length > 0 && html`<h3>成员</h3>`}
-      ${dms.map(c => html`<${Row} key=${c.id} c=${c}/>`)}
+      <${Glide}/>
+      <${Items} items=${inbox} render=${() => html`<button class="row inbox" data-on=${store.view === 'inbox'} onClick=${() => set({ view: 'inbox', sidebar: false, dir: -1 })}>
+        <span class="row-name">等你处理</span>${cards.length ? html`<span class="needs">${cards.length}</span>` : null}
+      </button>`}/>
+      <${Items} items=${groups} render=${row}/>
+      ${groups.length > 0 && dms.length > 0 && html`<div class="gap"></div>`}
+      <${Items} items=${dms} render=${row}/>
     </nav>
     <div class="side-foot">
-      <button class="ghost" onClick=${() => set({ modal: { type: 'common' } })}><${Icon} name="book" size=${15}/> 通识</button>
-      <button class="ghost" onClick=${() => set({ modal: { type: 'settings' } })}><${Icon} name="gear" size=${15}/> 设置</button>
-      ${!store.online && html`<span class="offline">连接断开，重连中…</span>`}
+      <button onClick=${() => set({ modal: { type: 'common' } })}>通识</button>
+      <button onClick=${() => set({ modal: { type: 'settings' } })}>设置</button>
+      ${!store.online && html`<span class="offline">重连中…</span>`}
     </div>
-  </aside>`
+  </div></aside>`
 }
