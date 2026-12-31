@@ -12,11 +12,11 @@ export function chatStatus(c) {
   }
 }
 
-export function ChatAvatar({ c, size = 36, working }) {
+export function ChatAvatar({ c, size = 32, working }) {
   if (c.kind === 'dm') return html`<${Avatar} id=${c.members[0]} size=${size} working=${working}/>`
   const ids = c.members.filter(bot).slice(0, 3)
   return html`<div class=${'stack n' + ids.length} style=${`--s:${size}px`}>
-    ${ids.map(id => html`<${Avatar} key=${id} id=${id} size=${ids.length > 1 ? size * 0.6 : size}/>`)}
+    ${ids.map(id => html`<${Avatar} key=${id} id=${id} size=${ids.length > 1 ? size * 0.62 : size}/>`)}
   </div>`
 }
 
@@ -49,20 +49,22 @@ export function Sidebar() {
   const dms = chats.filter(c => c.kind === 'dm')
   return html`<aside class=${'sidebar' + (store.sidebar ? ' open' : '')}>
     <div class="brand">
-      <span class="logo"><i></i><i></i><i></i></span><b>kkbots</b>
+      <b>kkbots</b>
       <span class="spacer"></span>
-      <button class="ghost" title="查找会话（⌘K）" aria-label="查找会话" onClick=${() => set({ modal: { type: 'switcher' } })}><${Icon} name="search"/></button>
       <div class="menu-wrap">
-        <button class="ghost" title="新建" aria-label="新建" onClick=${() => setMenu(!menu)}><${Icon} name="plus"/></button>
+        <button class="ghost" title="新建" aria-label="新建" onClick=${() => setMenu(!menu)}><${Icon} name="compose" size=${17}/></button>
         ${menu && html`<div class="menu">
           <button onClick=${() => set({ modal: { type: 'bot' } })}>新建 bot</button>
           <button onClick=${() => set({ modal: { type: 'group' } })}>新建群聊</button>
         </div>`}
       </div>
     </div>
+    <button class="search" aria-label="查找会话" onClick=${() => set({ modal: { type: 'switcher' } })}>
+      <${Icon} name="search" size=${14}/><span>查找</span><kbd>${document.body.classList.contains('mac') ? '⌘K' : 'Ctrl K'}</kbd>
+    </button>
     <nav>
       <button class=${'row inbox' + (store.view === 'inbox' ? ' current' : '')} onClick=${() => set({ view: 'inbox', sidebar: false })}>
-        <span class="inbox-icon"><${Icon} name="inbox"/></span>
+        <span class="inbox-icon"><${Icon} name="inbox" size=${17}/></span>
         <span class="row-main"><span class="row-name">需要你处理</span></span>
         ${cards.length ? html`<span class="badge">${cards.length}</span>` : null}
       </button>
@@ -72,8 +74,8 @@ export function Sidebar() {
       ${dms.map(c => html`<${Row} key=${c.id} c=${c}/>`)}
     </nav>
     <div class="side-foot">
-      <button class="ghost" onClick=${() => set({ modal: { type: 'common' } })}><${Icon} name="book"/> 通识</button>
-      <button class="ghost" onClick=${() => set({ modal: { type: 'settings' } })}><${Icon} name="gear"/> 设置</button>
+      <button class="ghost" onClick=${() => set({ modal: { type: 'common' } })}><${Icon} name="book" size=${15}/> 通识</button>
+      <button class="ghost" onClick=${() => set({ modal: { type: 'settings' } })}><${Icon} name="gear" size=${15}/> 设置</button>
       ${!store.online && html`<span class="offline">连接断开，重连中…</span>`}
     </div>
   </aside>`

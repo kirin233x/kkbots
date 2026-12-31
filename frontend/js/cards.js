@@ -14,7 +14,8 @@ const done = {
 
 const label = { permission: '需要授权', question: '问你一下', proposal: '通识提议', limit: '先问问你', timeout: '没做完', review: '待验收' }
 
-export function Card({ m }) {
+// inChat 时卡片上面就是这个 bot 的名字和回复，不再重复。
+export function Card({ m, inChat }) {
   const c = m.card
   const [text, setText] = useState('')
   const [draft, setDraft] = useState(c.detail)
@@ -77,7 +78,8 @@ export function Card({ m }) {
         <button disabled=${busy} onClick=${() => answer(false, '')}>先放着</button>`
       break
     case 'review':
-      body = task?.result ? html`<div class="result"><${Markdown} text=${task.result}/></div>` : null
+      const shown = inChat && store.messages[m.chatId]?.some(x => x.kind === 'text' && x.runId === m.runId && x.sender === m.sender)
+      body = task?.result && !shown ? html`<div class="result"><${Markdown} text=${task.result}/></div>` : null
       actions = rejecting ? reject('哪里不行？会带着这句话接着改', '打回') : html`
         <button class="primary" disabled=${busy} onClick=${() => answer(true, '')}>通过</button>
         <button disabled=${busy} onClick=${() => setRejecting(true)}>打回</button>
@@ -85,7 +87,7 @@ export function Card({ m }) {
       break
   }
   return html`<div class=${'card pending ' + m.kind + (error ? ' error' : '')}>
-    <div class="card-head"><span class="card-tag">${kind}</span><span class="muted small">${name(m.sender)}</span></div>
+    <div class="card-head"><span class="card-tag">${kind}</span>${!inChat && html`<span class="muted small">${name(m.sender)}</span>`}</div>
     <div class="card-title">${c.title}</div>
     ${body}
     ${actions && html`<div class="card-actions">${actions}</div>`}

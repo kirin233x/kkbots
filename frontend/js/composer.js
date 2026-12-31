@@ -102,9 +102,8 @@ export function Composer({ c, busy }) {
         onInput=${e => { update(e.target.value); refresh() }} onKeyDown=${key}
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
         onClick=${refresh} onBlur=${() => setPopup(null)}></textarea>
-      ${busy && html`<button class="round stop" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><${Icon} name="stop" size=${16}/></button>`}
-      <button class="round send" title="发送（Enter）" aria-label="发送" disabled=${!text.trim()} onClick=${send}><${Icon} name="send"/></button>
+      ${busy && html`<button class="round stop" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><${Icon} name="stop" size=${15}/></button>`}
+      <button class="round send" title="发送（Enter）" aria-label="发送" disabled=${!text.trim()} onClick=${send}><${Icon} name="send" size=${17}/></button>
     </div>
-    <div class="hint">Enter 发送，Shift+Enter 换行${c.kind === 'group' ? '，没有 @ 时由主 bot 回答' : ''}</div>
   </div>`
 }

@@ -2,6 +2,7 @@
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
 import { store, set, act, bot, chat, name, select, toast, backendName } from './store.js'
 import { Modal, Avatar, confirm, useForm } from './ui.js'
+import { ChatAvatar } from './sidebar.js'
 
 const close = () => set({ modal: null })
 
@@ -227,7 +228,7 @@ function Switcher() {
     <input autofocus placeholder="输入名字" value=${query} onInput=${e => { setQuery(e.target.value); setIndex(0) }} onKeyDown=${key}/>
     <div class="switch-list">
       ${items.map((c, i) => html`<button class=${i === index ? 'current' : ''} onMouseEnter=${() => setIndex(i)} onClick=${() => go(c)}>
-        ${c.kind === 'dm' ? html`<${Avatar} id=${c.members[0]} size=${28}/>` : html`<span class="avatar all" style="--s:28px">群</span>`}
+        ${c.kind === 'dm' ? html`<${Avatar} id=${c.members[0]} size=${28}/>` : html`<${ChatAvatar} c=${c} size=${28}/>`}
         <b>${c.name}</b><span class="muted small">${c.kind === 'dm' ? '私聊' : '群聊'}</span></button>`)}
       ${!items.length && html`<p class="muted">没有匹配的会话。</p>`}
     </div>

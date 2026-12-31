@@ -96,7 +96,7 @@ function Info({ c }) {
   }, [c.id, notices, store.modal])
   if (b) {
     return html`<div class="panel-body info">
-      <div class="hero"><${Avatar} id=${b.id} size=${72}/><h3>${b.name}</h3><p class="muted">${b.intro}</p></div>
+      <div class="hero"><${Avatar} id=${b.id} size=${64}/><h3>${b.name}</h3><p class="muted">${b.intro}</p></div>
       <dl>
         <dt>后端</dt><dd>${backendName(b.backend)}${b.model ? ' · ' + b.model : ''}</dd>
         <dt>工作目录</dt><dd class="path">${b.workdir}</dd>

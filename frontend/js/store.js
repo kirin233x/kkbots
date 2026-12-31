@@ -50,7 +50,9 @@ export function set(patch) {
   Object.assign(store, patch)
   if ('chat' in patch) save('chat', patch.chat)
   if ('panel' in patch) save('panel', patch.panel)
-  changed()
+  // 弹窗要马上画出来，不然紧跟着打的字会丢。
+  if (patch.modal) listeners.forEach(f => f())
+  else changed()
 }
 
 export function toast(text, kind = 'error') {

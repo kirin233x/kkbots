@@ -2,25 +2,31 @@
 const { chromium } = require('playwright')
 const fs = require('fs')
 
-const face = (x, y, r, fill, eye) => `
-  <rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" rx="${r * 0.72}" fill="${fill}"/>
-  <rect x="${x - r * 0.46}" y="${y - r * 0.28}" width="${r * 0.22}" height="${r * 0.56}" rx="${r * 0.11}" fill="${eye}"/>
-  <rect x="${x + r * 0.24}" y="${y - r * 0.28}" width="${r * 0.22}" height="${r * 0.56}" rx="${r * 0.11}" fill="${eye}"/>`
+// 三个交叠的色球，和界面里的头像是一套。
+const orb = (id, x, y, r) => `
+  <circle cx="${x}" cy="${y + 14}" r="${r}" fill="#000" opacity=".35" filter="url(#blur)"/>
+  <circle cx="${x}" cy="${y}" r="${r}" fill="url(#${id})"/>`
+const paint = (id, light, base, dark) => `<radialGradient id="${id}" cx=".32" cy=".26" r=".9">
+  <stop offset="0" stop-color="${light}"/><stop offset=".5" stop-color="${base}"/><stop offset="1" stop-color="${dark}"/></radialGradient>`
 
 const app = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#262a3a"/><stop offset="1" stop-color="#0f1015"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232328"/><stop offset="1" stop-color="#0b0b0d"/></linearGradient>
+    <filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="20"/></filter>
+    ${paint('v', '#e2ddff', '#8b7cf6', '#4a3ca8')}
+    ${paint('g', '#d5f7e8', '#3fb68b', '#1c6a4d')}
+    ${paint('o', '#ffe7c7', '#f0a04b', '#a65f17')}
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
-  ${face(360, 420, 148, '#8b7cf6', '#15131f')}
-  ${face(668, 452, 122, '#3fb68b', '#0e1c16')}
-  ${face(516, 680, 136, '#f0a04b', '#221708')}
+  <rect x="102" y="102" width="820" height="820" rx="183" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="4"/>
+  ${orb('v', 512, 372, 172)}
+  ${orb('g', 385, 610, 172)}
+  ${orb('o', 639, 610, 172)}
 </svg>`
 
+// 菜单栏图标是单色模板图，系统会按深浅色自己上色。
 const tray = `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
-  <mask id="m"><rect width="44" height="44" fill="#fff"/>
-    <rect x="15" y="17" width="4" height="10" rx="2" fill="#000"/><rect x="25" y="17" width="4" height="10" rx="2" fill="#000"/></mask>
-  <rect x="6" y="6" width="32" height="32" rx="12" fill="#000" mask="url(#m)"/>
+  <circle cx="22" cy="13" r="8.5" fill="#000"/><circle cx="12.5" cy="30" r="8.5" fill="#000"/><circle cx="31.500" cy="30" r="8.5" fill="#000"/>
 </svg>`
 
 ;(async () => {

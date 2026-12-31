@@ -18,15 +18,15 @@ function Header({ c }) {
   return html`<header class="chat-head">
     <button class="ghost only-narrow" aria-label="会话列表" onClick=${() => set({ sidebar: !store.sidebar })}><${Icon} name="menu"/></button>
     <button class="title" onClick=${() => toggle('info')}>
-      <${ChatAvatar} c=${c} size=${34}/>
+      <${ChatAvatar} c=${c} size=${30}/>
       <span><b>${c.name}</b><span class="muted small">${sub}</span></span>
     </button>
     <span class="spacer"></span>
-    <button class="ghost" title="新话题：让成员忘掉上面的对话" onClick=${newTopic}><${Icon} name="refresh"/><span class="wide-only">新话题</span></button>
+    <button class="ghost" title="新话题：让成员忘掉上面的对话" aria-label="新话题" onClick=${newTopic}><${Icon} name="refresh" size=${17}/></button>
     <button class=${'ghost' + (store.panel === 'tasks' ? ' on' : '')} title="任务" onClick=${() => toggle('tasks')}>
-      <${Icon} name="tasks"/><span class="wide-only">任务</span>${open ? html`<span class="count">${open}</span>` : null}
+      <${Icon} name="tasks" size=${17}/>${open ? html`<span class="count">${open}</span>` : null}
     </button>
-    <button class=${'ghost' + (store.panel === 'info' ? ' on' : '')} title="详情" aria-label="详情" onClick=${() => toggle('info')}><${Icon} name="info"/></button>
+    <button class=${'ghost' + (store.panel === 'info' ? ' on' : '')} title="详情" aria-label="详情" onClick=${() => toggle('info')}><${Icon} name="panel" size=${17}/></button>
   </header>`
 }
 
@@ -48,34 +48,35 @@ class Message extends Component {
 function MessageBody({ m, head, names }) {
   if (m.kind === 'notice') return html`<div class="notice" id=${m.id}><span>${m.text}</span></div>`
   const mine = m.sender === 'user'
-  const b = !mine && bot(m.sender)
   return html`<div class=${'msg' + (mine ? ' mine' : '') + (head ? ' head' : '')} id=${m.id}>
     <div class="msg-side">${head && !mine ? html`<${Avatar} id=${m.sender}/>` : null}</div>
     <div class="msg-main">
-      ${head && html`<div class="msg-meta">${!mine && html`<b style=${`color:${b?.color}`}>${name(m.sender)}</b>`}<span>${time(m.created)}</span></div>`}
-      ${m.card ? html`<${Card} m=${m}/>` : html`
+      ${head && !mine && html`<div class="msg-meta"><b>${name(m.sender)}</b><span>${time(m.created)}</span></div>`}
+      ${m.card ? html`<${Card} m=${m} inChat=${true}/>` : html`
         <div class="bubble-wrap">
           <div class="bubble"><${Markdown} text=${m.text} names=${names}/></div>
           <div class="msg-tools">
             <${CopyButton} text=${m.text}/>
             ${m.runId && html`<button onClick=${() => set({ modal: { type: 'log', runId: m.runId } })}>过程</button>`}
-            ${!head && html`<span>${time(m.created)}</span>`}
+            ${(mine || !head) && html`<span>${time(m.created)}</span>`}
           </div>
         </div>`}
     </div>
   </div>`
 }
 
-function Live({ run, names }) {
+// follows 表示它紧跟在自己的消息后面，不用再画一遍头像和名字。
+function Live({ run, names, follows }) {
   const s = store.streams[run.id]
   const task = run.taskId && store.state.tasks.find(t => t.id === run.taskId)
   const activity = s?.activity || run.activity
   const blocked = store.state.cards.some(k => k.runId === run.id && k.kind === 'permission')
   const text = s?.text && s.text.trim() !== '[静默]' ? s.text : ''
-  return html`<div class="msg head live">
-    <div class="msg-side"><${Avatar} id=${run.botId} working=${true}/></div>
+  const head = !follows || task
+  return html`<div class=${'msg live' + (head ? ' head' : '')}>
+    <div class="msg-side">${head && html`<${Avatar} id=${run.botId} working=${true}/>`}</div>
     <div class="msg-main">
-      <div class="msg-meta"><b style=${`color:${bot(run.botId)?.color}`}>${name(run.botId)}</b>${task && html`<span class="pill">任务 #${task.num}</span>`}</div>
+      ${head && html`<div class="msg-meta"><b>${name(run.botId)}</b>${task && html`<span class="pill">任务 #${task.num}</span>`}</div>`}
       ${text ? html`<div class="bubble"><div class="streaming"><${Markdown} text=${text} names=${names}/></div></div>`
         : !blocked && html`<div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div>`}
       <div class="activity">
@@ -92,10 +93,10 @@ function Empty({ c }) {
   const lead = bot(c.leader)
   const ideas = b ? ['介绍一下你能做什么', '记住：我喜欢先看结论'] : ['分工做一个功能', `@${c.members.map(name)[1] || lead?.name} 看看工作目录里有什么`, '@所有人 介绍一下自己']
   return html`<div class="empty">
-    <${ChatAvatar} c=${c} size=${72}/>
+    <${ChatAvatar} c=${c} size=${64}/>
     <h2>${c.name}</h2>
     <p class="muted">${b ? b.intro : `说一句话，${lead?.name || '主 bot'}会分给大家做，做完等你点头。`}</p>
-    <div class="ideas">${ideas.map(t => html`<button onClick=${() => window.dispatchEvent(new CustomEvent('kkbots:fill', { detail: t }))}>${t}</button>`)}</div>
+    <div class="ideas">${ideas.map(t => html`<button onClick=${() => window.dispatchEvent(new CustomEvent('kkbots:fill', { detail: t }))}><span>${t}</span><${Icon} name="arrow" size=${14}/></button>`)}</div>
   </div>`
 }
 
@@ -154,7 +155,7 @@ function Messages({ c }) {
         ${store.more[c.id] && html`<button class="earlier" onClick=${earlier}>加载更早的消息</button>`}
         ${list && !list.length && !running.length && html`<${Empty} c=${c}/>`}
         ${rows}
-        ${running.map(r => html`<${Live} key=${r.id} run=${r} names=${names}/>`)}
+        ${running.map((r, i) => html`<${Live} key=${r.id} run=${r} names=${names} follows=${i === 0 && prev?.sender === r.botId}/>`)}
         ${queued.length > 0 && html`<div class="notice"><span>排队中：${queued.map(r => name(r.botId) + (r.taskId ? ` #${store.state.tasks.find(t => t.id === r.taskId)?.num}` : '')).join('、')}</span></div>`}
       </div>
     </div>

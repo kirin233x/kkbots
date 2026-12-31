@@ -19,7 +19,7 @@ function Inbox() {
       <div class="title"><span><b>需要你处理</b><span class="muted small">${cards.length ? `${cards.length} 件事等你` : '没有待办'}</span></span></div>
     </header>
     <div class="scroll-wrap"><div class="messages"><div class="column top">
-      ${!cards.length && html`<div class="empty"><div class="big">✓</div><h2>都处理完了</h2><p class="muted">需要授权、要你拍板、等你验收的事会出现在这里。</p></div>`}
+      ${!cards.length && html`<div class="empty"><div class="big"><${Icon} name="check" size=${24}/></div><h2>都处理完了</h2><p class="muted">需要授权、要你拍板、等你验收的事会出现在这里。</p></div>`}
       ${sorted.map(k => {
         const m = store.messages[k.chatId]?.find(x => x.id === k.id)
         return html`<div class="inbox-item" key=${k.id}>
@@ -69,7 +69,7 @@ function App() {
   const count = store.state?.cards.length
   useEffect(() => { document.title = count ? `(${count}) kkbots` : 'kkbots' }, [count])
 
-  if (!store.ready) return html`<div class="boot"><div class="face" style="--c:#8b7cf6"><i></i><i></i></div></div><${Toasts}/>`
+  if (!store.ready) return html`<div class="boot"><i></i></div><${Toasts}/>`
   const c = chat(store.chat)
   return html`<div class=${'layout' + (store.panel && store.view === 'chat' ? ' with-panel' : '')}>
       <${Sidebar}/>
