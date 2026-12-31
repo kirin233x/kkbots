@@ -216,7 +216,9 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	r.Status, r.Started, r.Activity = model.Running, time.Now(), ""
 	b.put("run", r.ID, r)
 	if task != nil {
+		task.LastRun = r.ID
 		c.setStatus(b, task, model.Doing)
+		b.put("task", task.ID, task)
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	a := &active{runID: r.ID, chatID: r.ChatID, botID: r.BotID, taskID: r.TaskID, cancel: cancel, token: newID("") + newID(""),
@@ -236,7 +238,6 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	}
 	sessionID, cursor := s.ID, s.Cursor
 	be := c.opt.Backends[bot.Backend]
-	name := bot.Backend
 	run := *r
 	botCopy, chatCopy := *bot, *chat
 	chatCopy.Members = slices.Clone(chat.Members)
@@ -246,7 +247,7 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 		Env: append(slices.Clone(c.opt.BaseEnv),
 			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TOKEN="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
 	}
-	req.Binary = c.binary(name)
+	req.Binary = c.binary(bot.Backend)
 	c.wg.Add(1)
 	b.after = append(b.after, func() {
 		go func() {
@@ -260,7 +261,7 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 			switch {
 			case err != nil:
 			case be == nil:
-				err = fmt.Errorf("没有叫 %q 的后端", name)
+				err = fmt.Errorf("没有叫 %q 的后端", botCopy.Backend)
 			default:
 				c.mu.Lock()
 				a.seq = seq
@@ -336,6 +337,15 @@ func (o *observer) env() policy.Env {
 	return policy.Env{Workdir: o.bot.Workdir, DataDir: o.c.opt.DataDir, BotDir: o.c.botDir(o.bot.ID), Home: homeOf(o.c.opt.BaseEnv), ToolBin: o.c.opt.ToolBin}
 }
 
+// short 把活动那一行里的长路径缩短。
+func (o *observer) short(line string) string {
+	line = strings.ReplaceAll(line, o.bot.Workdir+string(filepath.Separator), "")
+	if home := homeOf(o.c.opt.BaseEnv); home != "" {
+		line = strings.ReplaceAll(line, home+string(filepath.Separator), "~"+string(filepath.Separator))
+	}
+	return line
+}
+
 func (o *observer) Check(call policy.Call) policy.Verdict {
 	v := policy.Check(call, o.env())
 	line := policy.Describe(call)
@@ -344,7 +354,7 @@ func (o *observer) Check(call policy.Call) policy.Verdict {
 	}
 	o.c.log(o.a.runID, line)
 	_ = o.c.do(func(b *batch) error {
-		o.a.doing, o.a.dirty = policy.Describe(call), true
+		o.a.doing, o.a.dirty = o.short(policy.Describe(call)), true
 		if v.Action == policy.Allow && v.Mutates {
 			o.c.markChanged(b, o.a.runID)
 		}
@@ -479,7 +489,7 @@ func (c *Core) fail(b *batch, r *model.Run, t *model.Task, err error) {
 	r.Status, r.Error = model.Failed, err.Error()
 	m := c.message(r.ChatID, r.BotID, model.Timeout, "")
 	m.RunID, m.RootID = r.ID, r.RootID
-	m.Card = &model.Card{Title: "出错了，要重试吗？", Detail: err.Error(), Category: "error"}
+	m.Card = &model.Card{Title: "这次没跑成，要重试吗？", Detail: err.Error(), Category: "error"}
 	if t != nil {
 		m.TaskID = t.ID
 		c.setStatus(b, t, model.Waiting)

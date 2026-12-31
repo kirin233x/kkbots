@@ -1,0 +1,172 @@
+// 界面状态。所有数据以应用推来的为准，这里只缓存和记界面自己的选择。
+import { useState, useEffect } from '../vendor/preact-htm.js'
+import { call, connect } from './api.js'
+
+const saved = key => {
+  try { return JSON.parse(localStorage.getItem('kkbots:' + key)) } catch { return null }
+}
+const save = (key, value) => localStorage.setItem('kkbots:' + key, JSON.stringify(value))
+
+export const store = {
+  ready: false,
+  online: true,
+  host: false,
+  state: null,
+  messages: {}, // chatId -> 按 seq 排好的消息
+  more: {},     // chatId -> 还有没有更早的
+  streams: {},  // runId -> 正在打的字
+  chat: saved('chat'),
+  panel: saved('panel'), // null | 'tasks' | 'info'
+  view: 'chat',          // 'chat' | 'inbox'
+  modal: null,
+  drafts: saved('drafts') || {},
+  toasts: [],
+  focusMessage: null,
+}
+
+const listeners = new Set()
+let scheduled = false
+export function changed() {
+  if (scheduled) return
+  scheduled = true
+  const run = () => { scheduled = false; listeners.forEach(f => f()) }
+  // 页面在后台时 requestAnimationFrame 不跑。
+  if (document.hidden) setTimeout(run, 0)
+  else requestAnimationFrame(run)
+}
+
+export function useStore() {
+  const [, set] = useState(0)
+  useEffect(() => {
+    const f = () => set(n => n + 1)
+    listeners.add(f)
+    f()
+    return () => listeners.delete(f)
+  }, [])
+  return store
+}
+
+export function set(patch) {
+  Object.assign(store, patch)
+  if ('chat' in patch) save('chat', patch.chat)
+  if ('panel' in patch) save('panel', patch.panel)
+  changed()
+}
+
+export function toast(text, kind = 'error') {
+  const id = Math.random()
+  store.toasts = [...store.toasts, { id, text, kind }]
+  changed()
+  setTimeout(() => { store.toasts = store.toasts.filter(t => t.id !== id); changed() }, kind === 'error' ? 5000 : 2200)
+}
+
+// act 调用应用，失败时弹提示并返回 false。
+export async function act(method, body) {
+  try {
+    const out = await call(method, body)
+    return out ?? true
+  } catch (e) {
+    toast(e.message)
+    return false
+  }
+}
+
+export const bot = id => store.state?.bots.find(b => b.id === id)
+export const chat = id => store.state?.chats.find(c => c.id === id)
+export const name = id => id === 'user' ? store.state.settings.userName : id === 'system' ? '系统' : bot(id)?.name || '已删除的 bot'
+
+function upsert(list, m) {
+  const i = list.findIndex(x => x.id === m.id)
+  if (i >= 0) {
+    const next = list.slice()
+    next[i] = m
+    return next
+  }
+  return [...list, m].sort((a, b) => a.seq - b.seq)
+}
+
+export async function load(chatId) {
+  if (!chatId) return
+  const page = await act('messages', { chatId })
+  if (!Array.isArray(page)) return
+  let list = store.messages[chatId] || []
+  // 断线后重拉的一页和缓存接不上时，丢掉旧的。
+  if (list.length && page.length && page[0].seq > list[list.length - 1].seq) list = []
+  page.forEach(m => { list = upsert(list, m) })
+  store.messages[chatId] = list
+  store.more[chatId] = store.more[chatId] === false ? false : page.length >= 60
+  changed()
+}
+
+export async function loadEarlier(chatId) {
+  const list = store.messages[chatId]
+  if (!list?.length) return
+  const page = await act('messages', { chatId, before: list[0].seq })
+  if (!Array.isArray(page)) return
+  store.messages[chatId] = [...page.filter(m => !list.some(x => x.id === m.id)), ...store.messages[chatId]]
+  store.more[chatId] = page.length >= 60
+  changed()
+}
+
+export function markRead() {
+  const c = chat(store.chat)
+  if (c && store.view === 'chat' && !document.hidden && c.lastSeq > c.readSeq) call('read', { chatId: c.id }).catch(() => {})
+}
+
+export function select(chatId) {
+  set({ chat: chatId, view: 'chat' })
+  load(chatId).then(markRead)
+}
+
+export function draft(chatId, text) {
+  if (text === undefined) return store.drafts[chatId] || ''
+  if (text) store.drafts[chatId] = text
+  else delete store.drafts[chatId]
+  save('drafts', store.drafts)
+}
+
+function applyState(state) {
+  store.state = state
+  const running = new Set(state.runs.filter(r => r.status === 'running').map(r => r.id))
+  for (const id of Object.keys(store.streams)) if (!running.has(id)) delete store.streams[id]
+  for (const id of Object.keys(store.messages)) if (!state.chats.some(c => c.id === id)) delete store.messages[id]
+  if (!state.chats.some(c => c.id === store.chat)) {
+    const first = state.chats.find(c => c.kind === 'group') || state.chats[0]
+    store.chat = first?.id || null
+    if (store.chat) load(store.chat)
+  }
+  applyTheme(state.settings.theme)
+  markRead()
+}
+
+function applyTheme(theme) {
+  if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme
+  else delete document.documentElement.dataset.theme
+}
+
+function onEvent(e) {
+  if (e.type === 'state') applyState(e.state)
+  else if (e.type === 'message') {
+    const list = store.messages[e.message.chatId]
+    if (list) store.messages[e.message.chatId] = upsert(list, e.message)
+  } else if (e.type === 'stream') store.streams[e.stream.runId] = e.stream
+  else if (e.type === 'open') select(e.chatId)
+  changed()
+}
+
+function sync(data) {
+  store.host = data.host
+  applyState(data.state)
+  store.streams = Object.fromEntries(data.streams.map(s => [s.runId, s]))
+  store.ready = true
+  Object.keys(store.messages).forEach(load)
+  if (store.chat && !store.messages[store.chat]) load(store.chat)
+  if (data.host && /Mac/.test(navigator.platform)) document.body.classList.add('mac')
+  changed()
+}
+
+export function start() {
+  connect(onEvent, sync, online => set({ online })).catch(e => toast(e.message))
+  document.addEventListener('visibilitychange', markRead)
+  window.addEventListener('focus', markRead)
+}

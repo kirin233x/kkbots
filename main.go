@@ -1,0 +1,136 @@
+// kkbots：本机的多 bot 群聊应用。
+//
+//	kkbots              打开应用窗口
+//	kkbots serve        不开窗口，用浏览器访问
+//	kkbots tool <命令>  bot 在任务里调用应用的入口
+package main
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/kirin233x/kkbots/internal/app"
+	"github.com/kirin233x/kkbots/internal/shellenv"
+	"github.com/kirin233x/kkbots/internal/web"
+)
+
+//go:embed all:frontend
+var frontend embed.FS
+
+func assets() fs.FS {
+	sub, err := fs.Sub(frontend, "frontend")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+func main() {
+	args := os.Args[1:]
+	cmd := ""
+	if len(args) > 0 {
+		cmd, args = args[0], args[1:]
+	}
+	var err error
+	switch cmd {
+	case "tool":
+		err = tool(args)
+	case "serve":
+		err = serve(args)
+	case "help", "-h", "--help":
+		fmt.Println("用法: kkbots [serve [--port 端口] | tool <命令> [JSON]]")
+	default:
+		err = desktop()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// tool 把命令转给正在运行的应用。参数是 JSON，可以放在命令行或标准输入。
+func tool(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("用法: kkbots tool <命令> [JSON]")
+	}
+	url, token := os.Getenv("KKBOTS_URL"), os.Getenv("KKBOTS_TOKEN")
+	if url == "" || token == "" {
+		return fmt.Errorf("这个命令只能在 bot 的任务里用")
+	}
+	var body []byte
+	if len(args) > 1 {
+		body = []byte(args[1])
+	} else if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
+		body, _ = io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+	}
+	req, err := http.NewRequest(http.MethodPost, url+"/tool/"+args[0], bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("authorization", "Bearer "+token)
+	// 本机接口不走代理。
+	client := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	res, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("连不上应用: %w", err)
+	}
+	defer res.Body.Close()
+	var out struct {
+		OK    bool   `json:"ok"`
+		Data  string `json:"data"`
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return err
+	}
+	if !out.OK {
+		return fmt.Errorf("%s", out.Error)
+	}
+	fmt.Println(out.Data)
+	return nil
+}
+
+func serve(args []string) error {
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	port := flags.Int("port", 8765, "监听端口（只监听本机）")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	_ = shellenv.Load()
+	a, err := app.Open()
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	token := os.Getenv("KKBOTS_WEB_TOKEN")
+	if token == "" {
+		token = web.Token()
+	}
+	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", *port))
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: &web.UI{Core: a.Core, Assets: assets(), Token: token}, ReadHeaderTimeout: 10 * time.Second}
+	fmt.Printf("kkbots 已启动，用浏览器打开：\n  http://%s/?token=%s\n数据目录：%s\n", listener.Addr(), token, a.DataDir)
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-stop
+		_ = srv.Close()
+	}()
+	if err := srv.Serve(listener); err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}

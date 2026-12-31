@@ -1,0 +1,272 @@
+// Package web 是界面接口（HTTP + 事件流）和给 bot 命令行用的接口。两者分开监听，凭据不通用。
+package web
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/kirin233x/kkbots/internal/core"
+	"github.com/kirin233x/kkbots/internal/model"
+)
+
+// Host 是桌面壳提供的能力，网页版里为空。
+type Host interface {
+	PickDirectory() (string, error)
+	Reveal(path string) error
+}
+
+// UI 是界面接口。
+type UI struct {
+	Core   *core.Core
+	Assets fs.FS
+	Token  string // 网页版必填；桌面版在进程内访问，留空
+	Host   Host
+}
+
+type request struct {
+	ID       string         `json:"id"`
+	ChatID   string         `json:"chatId"`
+	Before   int64          `json:"before"`
+	Text     string         `json:"text"`
+	Yes      bool           `json:"yes"`
+	Title    string         `json:"title"`
+	Detail   string         `json:"detail"`
+	Assignee string         `json:"assignee"`
+	Bot      core.BotInput  `json:"bot"`
+	Soul     string         `json:"soul"`
+	File     string         `json:"file"`
+	Name     string         `json:"name"`
+	Members  []string       `json:"members"`
+	Leader   string         `json:"leader"`
+	Settings model.Settings `json:"settings"`
+}
+
+func (u *UI) call(method string, in request) (any, error) {
+	c := u.Core
+	switch method {
+	case "state":
+		return map[string]any{"state": c.State(), "streams": c.Streams(), "host": u.Host != nil}, nil
+	case "messages":
+		return c.Messages(in.ChatID, in.Before)
+	case "send":
+		return nil, c.Send(in.ChatID, in.Text)
+	case "stop":
+		return nil, c.Stop(in.ChatID)
+	case "read":
+		return nil, c.MarkRead(in.ChatID)
+	case "newTopic":
+		return nil, c.NewTopic(in.ChatID)
+	case "answer":
+		return nil, c.AnswerCard(in.ID, in.Yes, in.Text)
+	case "createTask":
+		return nil, c.CreateTask(in.ChatID, in.Title, in.Detail, in.Assignee)
+	case "approveTask":
+		return nil, c.ApproveTask(in.ID)
+	case "rejectTask":
+		return nil, c.RejectTask(in.ID, in.Text)
+	case "startTask":
+		return nil, c.StartTask(in.ID)
+	case "stopTask":
+		return nil, c.StopTask(in.ID)
+	case "deleteTask":
+		return nil, c.DeleteTask(in.ID)
+	case "createBot":
+		id, err := c.CreateBot(in.Bot, in.Soul)
+		return map[string]string{"id": id}, err
+	case "updateBot":
+		return nil, c.UpdateBot(in.ID, in.Bot)
+	case "deleteBot":
+		return nil, c.DeleteBot(in.ID)
+	case "botFiles":
+		return c.BotFiles(in.ID)
+	case "saveBotFile":
+		return nil, c.SaveBotFile(in.ID, in.File, in.Text)
+	case "saveGroup":
+		id, err := c.SaveGroup(in.ID, in.Name, in.Members, in.Leader)
+		return map[string]string{"id": id}, err
+	case "deleteGroup":
+		return nil, c.DeleteGroup(in.ID)
+	case "saveSettings":
+		return nil, c.SaveSettings(in.Settings)
+	case "common":
+		return map[string]string{"text": c.Common()}, nil
+	case "saveCommon":
+		return nil, c.SaveCommon(in.Text)
+	case "logs":
+		return c.Logs(in.ID)
+	case "pickDirectory":
+		if u.Host == nil {
+			return nil, errors.New("网页版不能弹目录选择框，请直接填路径")
+		}
+		p, err := u.Host.PickDirectory()
+		return map[string]string{"path": p}, err
+	case "reveal":
+		if u.Host == nil {
+			return nil, errors.New("网页版不能打开文件夹")
+		}
+		return nil, u.reveal(in.ID)
+	}
+	return nil, fmt.Errorf("没有接口 %s", method)
+}
+
+// reveal 只打开应用认识的目录：数据目录或某个 bot 的目录。
+func (u *UI) reveal(id string) error {
+	s := u.Core.State()
+	if id == "" {
+		return u.Host.Reveal(s.DataDir)
+	}
+	for _, b := range s.Bots {
+		if b.ID == id {
+			files, err := u.Core.BotFiles(id)
+			if err != nil {
+				return err
+			}
+			return u.Host.Reveal(files.Dir)
+		}
+	}
+	return errors.New("找不到要打开的目录")
+}
+
+const cookie = "kkbots"
+
+func (u *UI) allowed(w http.ResponseWriter, r *http.Request) bool {
+	if u.Token == "" {
+		return true
+	}
+	same := func(s string) bool { return subtle.ConstantTimeCompare([]byte(s), []byte(u.Token)) == 1 }
+	// 防止别的网页用域名解析绕到本机。
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	if host != "127.0.0.1" && host != "localhost" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+	if t := r.URL.Query().Get("token"); t != "" && same(t) {
+		http.SetCookie(w, &http.Cookie{Name: cookie, Value: t, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		http.Redirect(w, r, "/", http.StatusFound)
+		return false
+	}
+	if c, err := r.Cookie(cookie); err == nil && same(c.Value) {
+		return true
+	}
+	http.Error(w, "请用启动时打印的带 token 的地址打开", http.StatusUnauthorized)
+	return false
+}
+
+// ServeHTTP 实现 http.Handler。
+func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !u.allowed(w, r) {
+		return
+	}
+	switch {
+	case r.URL.Path == "/api/events":
+		u.events(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/"):
+		// 只收 JSON 请求，别的网页发不出这种跨站请求。
+		if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("content-type"), "application/json") {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		var in request
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&in); err != nil {
+			writeError(w, err)
+			return
+		}
+		out, err := u.call(strings.TrimPrefix(r.URL.Path, "/api/"), in)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "data": out})
+	default:
+		w.Header().Set("Cache-Control", "no-cache")
+		http.FileServerFS(u.Assets).ServeHTTP(w, r)
+	}
+}
+
+func (u *UI) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "不支持事件流", http.StatusNotImplemented)
+		return
+	}
+	events, cancel := u.Core.Subscribe()
+	defer cancel()
+	w.Header().Set("content-type", "text/event-stream")
+	w.Header().Set("cache-control", "no-store")
+	fmt.Fprint(w, "retry: 1000\n\n")
+	flusher.Flush()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+		case e, ok := <-events:
+			if !ok { // 跟不上了，让界面重连后整体刷新
+				return
+			}
+			b, err := json.Marshal(e)
+			if err != nil {
+				log.Print(err)
+				continue
+			}
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		}
+		flusher.Flush()
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("content-type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
+}
+
+// ToolHandler 是 bot 命令行工具调的接口。
+func ToolHandler(c func() *core.Core) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name, ok := strings.CutPrefix(r.URL.Path, "/tool/")
+		token, bearer := strings.CutPrefix(r.Header.Get("authorization"), "Bearer ")
+		if r.Method != http.MethodPost || !ok || !bearer || c() == nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		out, err := c().Tool(token, name, body)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "data": out})
+	})
+}
+
+// Token 生成一个随机令牌。
+func Token() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}

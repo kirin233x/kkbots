@@ -1,0 +1,189 @@
+//go:build darwin || windows || gui
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
+
+	"github.com/kirin233x/kkbots/internal/app"
+	"github.com/kirin233x/kkbots/internal/core"
+	"github.com/kirin233x/kkbots/internal/shellenv"
+	"github.com/kirin233x/kkbots/internal/web"
+)
+
+type host struct{ app *application.App }
+
+func (h host) PickDirectory() (string, error) {
+	return h.app.Dialog.OpenFile().SetTitle("选择工作目录").CanChooseDirectories(true).CanChooseFiles(false).
+		CanCreateDirectories(true).PromptForSingleSelection()
+}
+
+func (h host) Reveal(path string) error { return reveal(path) }
+
+// notifier 包一层：没打包成 .app 时系统通知用不了，不能让应用因此起不来。
+type notifier struct {
+	svc   *notifications.NotificationService
+	ready atomic.Bool
+}
+
+func (n *notifier) ServiceName() string { return "kkbots.notifier" }
+
+func (n *notifier) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+	if runtime.GOOS == "darwin" {
+		if exe, err := os.Executable(); err != nil || !strings.Contains(exe, ".app/Contents/MacOS/") {
+			return nil
+		}
+	}
+	if err := n.svc.ServiceStartup(ctx, options); err != nil {
+		fmt.Fprintln(os.Stderr, "系统通知不可用:", err)
+		return nil
+	}
+	n.ready.Store(true)
+	go func() { _, _ = n.svc.RequestNotificationAuthorization() }()
+	return nil
+}
+
+func (n *notifier) send(id string, note core.Notification) {
+	if !n.ready.Load() {
+		return
+	}
+	_ = n.svc.SendNotification(notifications.NotificationOptions{
+		ID: id, Title: note.Title, Body: note.Body, ThreadID: note.ChatID,
+		Data: map[string]interface{}{"chatId": note.ChatID},
+	})
+}
+
+func desktop() error {
+	_ = shellenv.Load()
+
+	var handler atomic.Pointer[web.UI]
+	var window *application.WebviewWindow
+	var opened *app.App
+	show := func() {
+		if window == nil {
+			return
+		}
+		window.Show()
+		window.UnMinimise()
+		window.Focus()
+	}
+
+	note := &notifier{svc: notifications.New()}
+	wapp := application.New(application.Options{
+		Name:        "kkbots",
+		Description: "本机多 bot 群聊",
+		Icon:        appIcon,
+		Assets: application.AssetOptions{
+			DisableLogging: true,
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if h := handler.Load(); h != nil {
+					h.ServeHTTP(w, r)
+					return
+				}
+				http.Error(w, "正在启动", http.StatusServiceUnavailable)
+			}),
+		},
+		Services: []application.Service{application.NewService(note)},
+		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID:               "com.kirin233x.kkbots",
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
+		},
+		OnShutdown: func() {
+			if opened != nil {
+				opened.Close()
+			}
+		},
+	})
+
+	// 单实例检查在 New 里做过了，之后再打开数据。
+	a, err := app.Open()
+	if err != nil {
+		return err
+	}
+	opened = a
+	handler.Store(&web.UI{Core: a.Core, Assets: assets(), Host: host{wapp}})
+
+	// macOS 上没有编辑菜单的话，输入框里不能复制粘贴。
+	menu := wapp.Menu.New()
+	if runtime.GOOS == "darwin" {
+		menu.AddRole(application.AppMenu)
+	}
+	menu.AddRole(application.EditMenu)
+	menu.AddRole(application.WindowMenu)
+	wapp.Menu.SetApplicationMenu(menu)
+
+	window = wapp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title: "kkbots", Width: 1180, Height: 800, MinWidth: 720, MinHeight: 520, URL: "/",
+		BackgroundColour: application.NewRGB(18, 19, 23),
+		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
+	})
+	// 关窗口只是藏起来，任务继续跑。
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		window.Hide()
+		e.Cancel()
+	})
+	wapp.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { show() })
+
+	tray := wapp.SystemTray.New()
+	if runtime.GOOS == "darwin" {
+		tray.SetTemplateIcon(trayIcon)
+	} else {
+		tray.SetIcon(appIcon)
+	}
+	tm := wapp.Menu.New()
+	tm.Add("打开 kkbots").OnClick(func(*application.Context) { show() })
+	tm.AddSeparator()
+	tm.Add("退出（正在做的任务下次接着做）").OnClick(func(*application.Context) { wapp.Quit() })
+	tray.SetMenu(tm)
+
+	note.svc.OnNotificationResponse(func(r notifications.NotificationResult) {
+		show()
+		if id, ok := r.Response.UserInfo["chatId"].(string); ok {
+			wapp.Event.Emit("kkbots:open", id)
+		}
+	})
+
+	stream, cancel := a.Core.Subscribe()
+	go func() {
+		defer func() { cancel() }()
+		n, badge := 0, -1
+		for {
+			e, ok := <-stream
+			if !ok { // 跟不上了：重新订阅，让界面整体刷新
+				cancel()
+				stream, cancel = a.Core.Subscribe()
+				state := a.Core.State()
+				e = core.Event{Type: "state", State: &state}
+			}
+			wapp.Event.Emit("kkbots", e)
+			switch {
+			case e.State != nil:
+				if c := len(e.State.Cards); c != badge && runtime.GOOS == "darwin" {
+					badge = c
+					label := ""
+					if c > 0 {
+						label = fmt.Sprintf(" %d", c)
+					}
+					tray.SetLabel(label)
+				}
+			case e.Notify != nil:
+				if a.Core.State().Settings.Notify && !(window.IsVisible() && window.IsFocused()) {
+					n++
+					note.send(fmt.Sprintf("kkbots-%s-%d", e.Notify.ChatID, n), *e.Notify)
+				}
+			}
+		}
+	}()
+	return wapp.Run()
+}

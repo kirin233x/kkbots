@@ -500,9 +500,6 @@ func (c *Core) checkBot(id string, in *BotInput) error {
 	if c.opt.Backends[in.Backend] == nil {
 		return errors.New("请选择后端")
 	}
-	if in.Avatar == "" {
-		in.Avatar = "🤖"
-	}
 	if in.Color == "" {
 		in.Color = "#6e7bf2"
 	}

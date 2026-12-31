@@ -405,12 +405,15 @@ func (c *Core) commit(b *batch) error {
 	return nil
 }
 
+var markup = strings.NewReplacer("**", "", "```", "", "`", "", "\n# ", "\n", "\n## ", "\n", "\n- ", "\n")
+
 func (c *Core) preview(m *model.Message) string {
 	text := m.Text
 	if m.Card != nil {
 		text = m.Card.Title
 	}
-	text = strings.Join(strings.Fields(text), " ")
+	// 列表里不显示 Markdown 记号。
+	text = strings.Join(strings.Fields(markup.Replace(text)), " ")
 	if r := []rune(text); len(r) > 60 {
 		text = string(r[:60]) + "…"
 	}

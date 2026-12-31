@@ -13,7 +13,7 @@ const (
 type Bot struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
-	Avatar  string    `json:"avatar"` // 一个表情
+	Avatar  string    `json:"avatar"` // 一个表情，空着就用应用画的脸
 	Color   string    `json:"color"`
 	Intro   string    `json:"intro"`
 	Backend string    `json:"backend"`
@@ -119,6 +119,7 @@ type Task struct {
 	Result   string     `json:"result"`
 	Note     string     `json:"note"`
 	Session  string     `json:"session"` // 会话键
+	LastRun  string     `json:"lastRun,omitempty"`
 	Changed  bool       `json:"changed"` // 改过东西，必须用户验收
 	Auto     bool       `json:"auto"`    // 应用自动建的
 	Reported bool       `json:"reported"`
