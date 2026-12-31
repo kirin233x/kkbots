@@ -87,3 +87,24 @@ func Parse(text string, members []Member) Result {
 	}
 	return res
 }
+
+// TrimLead 去掉开头的点名，剩下的就是要做的事。
+func TrimLead(text string, members []Member) string {
+	names := slices.Clone(everyoneWords)
+	for _, m := range members {
+		names = append(names, m.Name)
+	}
+	slices.SortFunc(names, func(a, b string) int { return len(b) - len(a) })
+	for {
+		text = strings.TrimLeft(text, " \t\n，,、：:")
+		rest, ok := strings.CutPrefix(text, "@")
+		if !ok {
+			rest, ok = strings.CutPrefix(text, "＠")
+		}
+		i := slices.IndexFunc(names, func(n string) bool { return strings.HasPrefix(rest, n) })
+		if !ok || i < 0 {
+			return text
+		}
+		text = rest[len(names[i]):]
+	}
+}

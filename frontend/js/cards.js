@@ -93,7 +93,7 @@ export function Card({ m, inChat }) {
       break
     }
   }
-  return html`<div class=${'card pending' + (error ? ' error' : '')} ref=${box}><div class="card-in">
+  return html`<div class=${'card pending k-' + (error ? 'error' : m.kind)} ref=${box}><div class="card-in">
     <div class="card-tag">${error ? '出错了' : label[m.kind]}${!inChat && html`<span>${name(m.sender)}</span>`}</div>
     <div class="card-title">${title}</div>
     ${body}

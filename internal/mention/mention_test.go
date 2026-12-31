@@ -34,3 +34,19 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestTrimLead(t *testing.T) {
+	ms := []Member{{ID: "a", Name: "开发"}, {ID: "b", Name: "开发二"}}
+	for in, want := range map[string]string{
+		"@开发 改一下":     "改一下",
+		"＠开发二，@开发 看看": "看看",
+		"@所有人 介绍自己":   "介绍自己",
+		"让 @开发 改":     "让 @开发 改",
+		"@陌生人 你好":     "@陌生人 你好",
+		"@开发":         "",
+	} {
+		if got := TrimLead(in, ms); got != want {
+			t.Errorf("%q => %q，应为 %q", in, got, want)
+		}
+	}
+}

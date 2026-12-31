@@ -3,12 +3,16 @@ import { html, useLayoutEffect, useRef } from '../vendor/preact-htm.js'
 import { store, bot } from './store.js'
 import { calm } from './motion.js'
 
-// 默认是墨色，跟着深浅色反转；彩色可选。
-export const palette = ['ink', '#d9734e', '#cf9d3c', '#7f9a4e', '#4f9479', '#5b87c7', '#8f7cc4', '#d07a94']
-export const tint = c => palette.includes(c) && c !== 'ink' ? c : 'var(--text)'
-const eyes = c => tint(c) === c ? '#fff' : 'var(--eye)'
-// 早先版本的 bot 只存了颜色，按它分一个形状，每次都一样。
-const legacy = ['#8b7cf6', '#3fb68b', '#f0a04b', '#4c9bf5', '#e5677a', '#d96cc7', '#35b8c4', '#9aa35a']
+// 平涂的一组颜色，深浅模式下都清楚。最后一个是墨色，跟着深浅反转。
+export const palette = ['#5b7bf0', '#2f9e80', '#ee8650', '#d9a032', '#3a9fcd', '#9277e0', '#e06d95', 'ink']
+export const tint = c => c === 'ink' ? 'var(--text)' : legacy[c] ? legacy[c][0] : palette.includes(c) ? c : palette[0]
+const eyes = c => c === 'ink' ? 'var(--eye)' : '#fff'
+// 早先版本存下的颜色，换成新的颜色和形状，每次都一样。
+const legacy = {
+  '#8b7cf6': ['#5b7bf0', 'clover'], '#3fb68b': ['#2f9e80', 'square'], '#f0a04b': ['#ee8650', 'round'], '#4c9bf5': ['#3a9fcd', 'cookie'],
+  '#e5677a': ['#e06d95', 'drop'], '#d96cc7': ['#9277e0', 'bloom'], '#35b8c4': ['#3a9fcd', 'bean'], '#9aa35a': ['#d9a032', 'gem'],
+  '#d9734e': ['#ee8650', 'round'], '#cf9d3c': ['#d9a032', 'round'], '#7f9a4e': ['#2f9e80', 'round'], '#4f9479': ['#2f9e80', 'round'], '#5b87c7': ['#5b7bf0', 'round'], '#8f7cc4': ['#9277e0', 'round'], '#d07a94': ['#e06d95', 'round'],
+}
 
 const N = 64
 const TAU = Math.PI * 2
@@ -51,7 +55,7 @@ function outline(r, rot = 0, scale = 1, cx = 0, cy = 0) {
 
 // 眼睛是一小段粗线：平时是竖的，高兴时弯成拱，困了压平。
 function eye(x, y, open, smile, side) {
-  const h = 5.5 * open * (1 - smile)
+  const h = 5.2 * open * (1 - smile)
   const a = side * (5.5 * smile + 4 * (1 - open) * (1 - smile))
   return `M${(x - a).toFixed(1)} ${(y - h + 3 * smile).toFixed(1)}Q${x.toFixed(1)} ${(y - 7 * smile).toFixed(1)} ${(x + a).toFixed(1)} ${(y + h + 3 * smile).toFixed(1)}`
 }
@@ -226,7 +230,7 @@ class Body {
 export function formOf(b) {
   const m = b?.avatar?.match(/^shape:(\w+)$/)
   if (m && forms[m[1]]) return m[1]
-  return ['clover', 'square', 'round', 'cookie', 'drop', 'bloom', 'bean', 'gem'][Math.max(legacy.indexOf(b?.color), 0)]
+  return legacy[b?.color]?.[1] || 'round'
 }
 const emoji = b => b?.avatar && !b.avatar.startsWith('shape:') ? b.avatar : ''
 

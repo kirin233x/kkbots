@@ -2,10 +2,16 @@
 import { html, useState } from '../vendor/preact-htm.js'
 import { openExternal, copy } from './api.js'
 import { Roll } from './motion.js'
+import { highlight } from './highlight.js'
+import { store } from './store.js'
+import { tint } from './shape.js'
 
 const inlineRe = /(`+)([\s\S]+?)\1|\*\*([^*]+?)\*\*|~~([^~]+?)~~|\*([^*\s][^*]*?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()，。；！？、"'「」]+)/g
 
 const link = (url, label) => html`<a href=${url} onClick=${e => { e.preventDefault(); openExternal(url) }}>${label}</a>`
+
+// 点名带上那个 bot 自己的颜色。
+export const hue = name => { const b = store.state?.bots.find(b => b.name === name); return b ? `--c:${tint(b.color)}` : '' }
 
 // 正在写的时候按词切开，每个词淡入一次。已经出现的词节点不变，不会重播。
 const wordRe = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]{1,2}|[^\s\u3400-\u9fff\u3000-\u303f\uff00-\uffef]+|\s+/g
@@ -20,7 +26,7 @@ function mentions(text, names, fade) {
     if (i > 0 && /[A-Za-z0-9._-]/.test(text[i - 1])) continue
     const hit = names.find(n => text.startsWith(n, i + 1))
     if (!hit) continue
-    out.push(...words(text.slice(last, i), fade), html`<span class="mention">@${hit}</span>`)
+    out.push(...words(text.slice(last, i), fade), html`<span class="mention" style=${hue(hit)}>@${hit}</span>`)
     i += hit.length
     last = i + 1
   }
@@ -53,9 +59,22 @@ function CodeBlock({ code, lang }) {
     setTimeout(() => setDone(false), 1500)
   }
   return html`<div class="code">
-    <div class="code-head"><span>${lang || '代码'}</span><button onClick=${click}><${Roll} text=${done ? '已复制' : '复制'}/></button></div>
-    <pre><code>${code}</code></pre>
+    <div class="code-head"><span>${lang || 'text'}</span><button onClick=${click}><${Roll} text=${done ? '已复制' : '复制'}/></button></div>
+    <pre><code>${highlight(code, lang)}</code></pre>
   </div>`
+}
+
+// list 按缩进套成多层。
+function list(items, names, fade) {
+  const rows = []
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    const inner = []
+    while (i + 1 < items.length && items[i + 1].indent > it.indent) inner.push(items[++i])
+    const box = it.text.match(/^\[([ xX])\]\s+(.*)$/)
+    rows.push(html`<li class=${(box ? 'todo' : '') + (fade ? ' w' : '')}>${box && html`<span class=${'tick' + (box[1] === ' ' ? '' : ' on')}></span>`}${inline(box ? box[2] : it.text, names, fade)}${inner.length ? list(inner, names, fade) : null}</li>`)
+  }
+  return items[0].ordered ? html`<ol style=${`--before:${items[0].start - 1}`}>${rows}</ol>` : html`<ul>${rows}</ul>`
 }
 
 const itemRe = /^(\s*)([-*+]|\d+[.)、])\s+(.*)$/
@@ -92,14 +111,13 @@ export function Markdown({ text, names = [], fade = false }) {
       const items = []
       for (; i < lines.length; i++) {
         const m = lines[i].match(itemRe)
-        if (m) items.push({ depth: m[1].length >= 2 ? 1 : 0, ordered: /\d/.test(m[2]), start: parseInt(m[2]) || 1, text: m[3] })
+        if (m) items.push({ indent: m[1].replace(/\t/g, '  ').length, ordered: /\d/.test(m[2]), start: parseInt(m[2]) || 1, text: m[3] })
         else if (items.length && /^\s{2,}\S/.test(lines[i])) items[items.length - 1].text += ' ' + lines[i].trim()
         else if (!lines[i].trim() && itemRe.test(lines[i + 1] || '')) continue
         else break
       }
       i--
-      const li = it => html`<li class=${(it.depth ? 'sub' : '') + (fade ? ' w' : '')}>${inline(it.text, sorted, fade)}</li>`
-      out.push(items[0].ordered ? html`<ol start=${items[0].start}>${items.map(li)}</ol>` : html`<ul>${items.map(li)}</ul>`)
+      out.push(list(items, sorted, fade))
       continue
     }
     if (line.includes('|') && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[i + 1] || '')) {

@@ -180,6 +180,7 @@ type Root struct {
 	Limit   int    `json:"limit"`
 	Stopped bool   `json:"stopped"`
 	Card    string `json:"card,omitempty"` // 到上限的卡片消息 id
+	From    string `json:"from,omitempty"` // 回答提问后接着做时，最初那条用户消息
 }
 
 // Settings 是用户可改的设置。

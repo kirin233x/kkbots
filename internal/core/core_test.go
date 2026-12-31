@@ -346,7 +346,7 @@ func TestAutoTaskAndBotCannotFinish(t *testing.T) {
 	h.card(model.Review)
 	h.idle()
 	task := h.task(1)
-	if task.Status != model.InCheck || !task.Auto || task.Title != "@开发 把 b 改一下" {
+	if task.Status != model.InCheck || !task.Auto || task.Title != "把 b 改一下" {
 		t.Fatalf("%+v", task)
 	}
 	h.f.mu.Lock()
@@ -511,6 +511,26 @@ func TestAskUser(t *testing.T) {
 	}
 	must(t, h.c.AnswerCard(card.ID, true, "蓝"))
 	h.wait("完成", func() bool { return h.task(1).Status == model.Done })
+}
+
+// 回答提问后改了东西，任务标题要用最初的要求，不是 bot 的回复。
+func TestAskThenWork(t *testing.T) {
+	h := setup(t, func(c call) (string, error) {
+		if strings.Contains(c.req.Prompt, "用户回答") {
+			writes(c, "a.txt")
+			return "写好了", nil
+		}
+		_, err := c.tool("ask_user", map[string]any{"question": "用什么语言？", "options": []string{"Go", "Python"}})
+		return "[静默]", err
+	})
+	h.send("@开发 写个小工具")
+	h.idle()
+	must(t, h.c.AnswerCard(h.card(model.Question).ID, true, "Go"))
+	h.card(model.Review)
+	h.idle()
+	if task := h.task(1); task.Title != "写个小工具" || !task.Auto {
+		t.Fatalf("%+v", task)
+	}
 }
 
 func TestMemoryAndCommon(t *testing.T) {

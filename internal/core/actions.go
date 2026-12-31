@@ -226,7 +226,11 @@ func (c *Core) answerQuestion(b *batch, card *PendingCard, m model.Message, answ
 		return
 	}
 	if c.bots[card.BotID] != nil && c.chats[card.ChatID] != nil {
-		c.root(b, root, card.ChatID)
+		next := c.root(b, root, card.ChatID)
+		next.From = card.RootID
+		if old := c.roots[card.RootID]; old != nil && old.From != "" {
+			next.From = old.From
+		}
 		c.enqueue(b, &model.Run{BotID: card.BotID, ChatID: card.ChatID, RootID: root, Kind: model.ChatRun, Note: note})
 	}
 }
@@ -501,7 +505,7 @@ func (c *Core) checkBot(id string, in *BotInput) error {
 		return errors.New("请选择后端")
 	}
 	if in.Color == "" {
-		in.Color = "ink"
+		in.Color = "#5b7bf0"
 	}
 	if strings.TrimSpace(in.Workdir) == "" {
 		in.Workdir = c.opt.Workdir

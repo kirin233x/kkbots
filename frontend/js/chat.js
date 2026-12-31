@@ -132,7 +132,7 @@ const plain = s => { const m = s?.match(/KKBOTS_BIN\S*\s+tool\s+(\w+)/); return 
 function Theirs({ m, run, head, names, isNew }) {
   const id = run ? run.botId : m.sender
   const s = run && store.streams[run.id]
-  const text = run ? (s?.text && s.text.trim() !== '[静默]' ? s.text : '') : m.text
+  const text = run ? (s?.text && !'[静默]'.startsWith(s.text.trim()) ? s.text : '') : m.text
   const task = run?.taskId && store.state.tasks.find(t => t.id === run.taskId)
   const asking = m?.card?.status === 'pending' && m.kind === 'permission'
   const mood = run ? moodOf(id, run.chatId) : asking ? 'wait' : 'idle'

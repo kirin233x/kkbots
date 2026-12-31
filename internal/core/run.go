@@ -571,8 +571,12 @@ func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
 		}
 	}
 	title := ""
-	if m, err := c.st.Message(r.Trigger); err == nil {
-		title = m.Text
+	from := r.Trigger
+	if from == "" {
+		from = c.root(b, r.RootID, r.ChatID).From
+	}
+	if m, err := c.st.Message(from); err == nil {
+		title = mention.TrimLead(m.Text, c.members(c.chats[r.ChatID]))
 	}
 	if title == "" {
 		title = reply

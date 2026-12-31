@@ -6,9 +6,9 @@ import { Avatar, noticeTyping, palette, shapes, tint, formOf } from './shape.js'
 import { Glide, animate, calm, ease, lastPress, useAutoHeight } from './motion.js'
 
 export const templates = [
-  { key: '评审', shape: 'gem', intro: '挑毛病，只看不改', soul: '# 评审\n\n挑毛病，只看不改。\n\n## 我怎么做事\n\n- 先读改动和相关代码，再下结论。\n- 按严重程度排：会出错的、有风险的、可以更好的。\n- 每条给出位置和理由。\n\n## 绝不\n\n- 不自己改代码。\n- 不为了凑数提无关紧要的意见。\n' },
-  { key: '测试', shape: 'cookie', intro: '写测试、复现问题', soul: '# 测试\n\n写测试、复现问题。\n\n## 我怎么做事\n\n- 先找到能稳定复现的步骤。\n- 测试结果如实报告，没跑过就说没跑过。\n\n## 绝不\n\n- 不为了让测试通过而改弱断言。\n' },
-  { key: '产品', shape: 'bloom', intro: '梳理需求、写验收标准', soul: '# 产品\n\n梳理需求、写验收标准。\n\n## 我怎么做事\n\n- 先问清谁用、解决什么问题。\n- 产出短的需求说明和可检查的验收标准。\n\n## 绝不\n\n- 不替用户做取舍，列出选项让用户定。\n' },
+  { key: '评审', shape: 'gem', color: '#9277e0', intro: '挑毛病，只看不改', soul: '# 评审\n\n挑毛病，只看不改。\n\n## 我怎么做事\n\n- 先读改动和相关代码，再下结论。\n- 按严重程度排：会出错的、有风险的、可以更好的。\n- 每条给出位置和理由。\n\n## 绝不\n\n- 不自己改代码。\n- 不为了凑数提无关紧要的意见。\n' },
+  { key: '测试', shape: 'cookie', color: '#3a9fcd', intro: '写测试、复现问题', soul: '# 测试\n\n写测试、复现问题。\n\n## 我怎么做事\n\n- 先找到能稳定复现的步骤。\n- 测试结果如实报告，没跑过就说没跑过。\n\n## 绝不\n\n- 不为了让测试通过而改弱断言。\n' },
+  { key: '产品', shape: 'bloom', color: '#e06d95', intro: '梳理需求、写验收标准', soul: '# 产品\n\n梳理需求、写验收标准。\n\n## 我怎么做事\n\n- 先问清谁用、解决什么问题。\n- 产出短的需求说明和可检查的验收标准。\n\n## 绝不\n\n- 不替用户做取舍，列出选项让用户定。\n' },
 ]
 
 // Looks 选形状和颜色，编辑资料时也用。
@@ -17,7 +17,7 @@ export function Looks({ form, setForm }) {
   return html`<div class="looks">
     <div class="forms" role="radiogroup" aria-label="形状"><${Glide}/>${shapes.map((s, i) => html`<button type="button" role="radio" aria-checked=${s === now} aria-label=${`形状 ${i + 1}`} data-on=${s === now}
       onClick=${() => setForm(f => ({ ...f, avatar: 'shape:' + s }))}><${Avatar} info=${{ avatar: 'shape:' + s, color: form.color }} size=${30}/></button>`)}</div>
-    <div class="inks" role="radiogroup" aria-label="颜色">${palette.map((c, i) => html`<button type="button" role="radio" aria-checked=${tint(form.color) === tint(c)} aria-label=${i ? `颜色 ${i}` : '墨色'} style=${`--c:${tint(c)}`}
+    <div class="inks" role="radiogroup" aria-label="颜色">${palette.map((c, i) => html`<button type="button" role="radio" aria-checked=${tint(form.color) === tint(c)} aria-label=${c === 'ink' ? '墨色' : `颜色 ${i + 1}`} style=${`--c:${tint(c)}`}
       onClick=${() => setForm(f => ({ ...f, avatar: 'shape:' + formOf(f), color: c }))}></button>`)}</div>
   </div>`
 }
@@ -40,7 +40,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms))
 export function Create() {
   const taken = new Set(store.state.bots.map(formOf))
   const { form, setForm, bind, busy, setBusy } = useForm({
-    name: '', avatar: 'shape:' + (shapes.find(s => !taken.has(s)) || shapes[store.state.bots.length % shapes.length]), color: 'ink', intro: '',
+    name: '', avatar: 'shape:' + (shapes.find(s => !taken.has(s)) || shapes[store.state.bots.length % shapes.length]), color: palette.find(c => !store.state.bots.some(b => tint(b.color) === c)) || palette[store.state.bots.length % palette.length], intro: '',
     backend: store.state.backends.includes('claude') ? 'claude' : store.state.backends[0], model: '', workdir: store.state.bots[0]?.workdir || '',
   })
   const [template, setTemplate] = useState(null)
@@ -63,7 +63,7 @@ export function Create() {
   const use = async t => {
     const me = ++typing.current
     setTemplate(t)
-    setForm(f => ({ ...f, avatar: 'shape:' + t.shape, name: '', intro: '' }))
+    setForm(f => ({ ...f, avatar: 'shape:' + t.shape, color: t.color, name: '', intro: '' }))
     for (const key of ['name', 'intro']) {
       const text = key === 'name' ? t.key : t.intro
       if (!calm()) for (let i = 1; i <= text.length; i++) {

@@ -123,6 +123,8 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return d.say(ctx, obs, "明白了，就按你说的做。")
 	case has("出错"):
 		return none, errors.New("模型接口返回 502 Bad Gateway（演示）")
+	case has("排版"):
+		return d.say(ctx, obs, sample)
 	case has("分工", "一起做"):
 		for _, t := range []struct{ who, title string }{{"开发", "实现登录页的表单校验"}, {"助理", "整理校验规则的说明文档"}} {
 			obs.Check(policy.Call{Tool: "Bash", Command: `"$KKBOTS_BIN" tool create_task`})
@@ -195,3 +197,11 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	}
 	return d.say(ctx, obs, "我是"+name+"，收到。\n\n试试这些说法：\n\n1. **分工**做一个功能\n2. 帮我**改**点东西\n3. **问我**一个问题\n4. **删除**旧的构建产物\n5. 让大家**接力**\n6. 来个**慢**活")
 }
+
+// sample 把各种 Markdown 写法放在一起，看排版用。
+const sample = "## 登录校验改好了\n\n把校验挪到**提交之前**，错误直接显示在输入框下面。规则参考 [OWASP 备忘单](https://cheatsheetseries.owasp.org)，入口在 `src/login.ts`。\n\n" +
+	"### 改了什么\n\n1. 邮箱格式不对时不再发请求\n2. 密码规则抽成一个函数\n   - 至少 8 位\n   - 数字和字母都要有\n3. 补了 6 条测试，全部通过\n\n" +
+	"```ts\n// 返回错误说明，没问题返回 null\nexport function checkPassword(value: string): string | null {\n  if (value.length < 8) return '至少 8 位'\n  return /\\d/.test(value) ? null : '要有数字'\n}\n```\n\n" +
+	"| 场景 | 以前 | 现在 |\n| --- | --- | --- |\n| 邮箱少了 `@` | 请求后报错 | 立即提示 |\n| 密码 6 位 | 能提交 | 拦下 |\n\n" +
+	"> 旧账号的短密码不受影响，下次改密码时才会检查。\n\n### 还差什么\n\n- [x] 表单校验\n- [x] 单元测试\n- [ ] 后端同样的规则\n\n" +
+	"```diff\n- const ok = email.includes('@')\n+ const ok = emailRe.test(email)\n```\n\n---\n\n要不要我接着让 @助理 更新文档？"

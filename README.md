@@ -58,7 +58,7 @@ go test ./...
 KKBOTS_E2E=claude go test ./e2e/
 ```
 
-用脚本假后端看界面（不调用任何模型）：
+用脚本假后端看界面（不调用任何模型；发「排版」看 Markdown 样例）：
 
 ```bash
 KKBOTS_DEMO=1 KKBOTS_DATA=/tmp/kkbots-demo go run . serve

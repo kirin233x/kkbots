@@ -3,6 +3,7 @@ import { store, act, draft, bot } from './store.js'
 import { Icon } from './ui.js'
 import { Avatar, noticeTyping } from './shape.js'
 import { Glide, Presence, animate, ease } from './motion.js'
+import { hue } from './markdown.js'
 
 // 光标前正在打的 @。
 function mentionAt(text, caret) {
@@ -19,6 +20,7 @@ export function Composer({ c, busy }) {
   const [sending, setSending] = useState(false)
   const box = useRef()
   const shell = useRef()
+  const under = useRef()
 
   const tall = useRef(0)
   useLayoutEffect(() => {
@@ -98,6 +100,14 @@ export function Composer({ c, busy }) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
   }
 
+  // 输入框底下垫一层同样的字，用来给 @成员 上色；真正的输入框只留光标。
+  const paint = () => {
+    if (c.kind !== 'group' || !/[@＠]/.test(text)) return text
+    const names = [...c.members.map(id => bot(id)?.name).filter(Boolean), '所有人'].sort((a, b) => b.length - a.length)
+    const re = new RegExp(`([@＠](?:${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}))`, 'g')
+    return text.split(re).map((s, i) => i % 2 ? html`<span class="mention" style=${hue(s.slice(1))}>${s}</span>` : s)
+  }
+
   // 一个按钮：有字就发送，没字又有人在忙就停止。
   const ready = !!text.trim()
   const mode = ready ? 'send' : busy ? 'stop' : 'idle'
@@ -112,11 +122,12 @@ export function Composer({ c, busy }) {
       </button>`)}
     </div>`}</${Presence}>
     <div class="composer" ref=${shell} onMouseDown=${e => { if (e.target === e.currentTarget) { e.preventDefault(); box.current.focus() } }}>
+      <div class="paper"><div class="ink" ref=${under} aria-hidden="true">${paint()}${'\u200b'}</div>
       <textarea ref=${box} rows="1" value=${text} aria-label="消息"
         placeholder=${c.kind === 'group' ? `交给${lead || '大家'}，或者 @ 某个成员` : `和${c.name}说点什么`}
         onInput=${e => { update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key}
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
-        onClick=${refresh} onBlur=${() => setPopup(null)}></textarea>
+        onClick=${refresh} onBlur=${() => setPopup(null)} onScroll=${e => { under.current.scrollTop = e.target.scrollTop }}></textarea></div>
       <button class=${'go ' + mode} title=${mode === 'stop' ? '全部停止（⌘.）' : '发送（Enter）'} aria-label=${mode === 'stop' ? '停止' : '发送'}
         disabled=${mode === 'idle'} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>
         <${Icon} name="up"/><i></i>

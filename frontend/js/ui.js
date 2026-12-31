@@ -22,7 +22,7 @@ const paths = {
   book: 'M6 4.500h12v15H8a2 2 0 01-2-2v-13zM6 17.500a2 2 0 012-2h10',
 }
 
-export const Icon = ({ name, size = 18, draw = false }) => html`<svg class=${'icon' + (draw ? ' draw' : '')} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${paths[name]} pathLength=${draw ? 1 : undefined}/></svg>`
+export const Icon = ({ name, size = 18, draw = false }) => html`<svg class=${'icon' + (draw ? ' draw' : '')} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${paths[name]} pathLength=${draw ? 1 : undefined}/></svg>`
 
 export function Modal({ title, onClose, children, footer, size = '', bare = false, head }) {
   const box = useRef()
