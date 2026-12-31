@@ -188,6 +188,10 @@ auto 模式（未验证，来自官方文档）：
 - 默认情况下，恢复时传的新 `--append-system-prompt` **不生效**，沿用第一次的内容。要加 `--system-prompt-snapshot off`，否则改了人格和记忆对老会话没用。
 - `--mcp-config` 挂 HTTP 类型的 MCP 服务可用，工具名是 `mcp__<服务名>__<工具名>`；`--allowedTools mcp__<服务名>` 后不弹授权。
 
+**自带的自动记忆要关掉（已验证）**：Claude Code 按工作目录保存自动记忆，几个 bot 共用目录时会看到彼此记的东西。启动时设 `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`。
+
+**真模型（已验证，Linux，2026-12-31）**：在开发用的云端容器里接真模型跑过：主 bot 用应用命令拆任务派给两个 bot 并汇总、记忆、向用户提问、工作目录外的删除弹卡片并可拒绝、auto 模式下改文件和跑脚本。用户的网关和 Mac 上还没跑过。
+
 其他参数（未验证）：`--max-budget-usd` 限制花费。
 
 ### 4.2 dsh（DeepSeek Harness）
@@ -213,6 +217,7 @@ auto 模式（未验证，来自官方文档）：
 
 其他：
 
+- 子进程里名字带 `KEY`、`PASSWORD`、`SECRET`、`TOKEN` 的环境变量会被去掉。传给 bot 命令的变量不能用这些字样。（已验证）
 - 会话存在 `$DSH_HOME/sessions`，默认是 `~/.dsh/sessions`。（来自源码）
 - macOS 上 dsh 可能装在 `~/.local/bin`、`/usr/local/bin`，或 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin`。（未验证）
 - ACP 配置里默认模型是 `deepseek-v4-flash`，可以用 `session/set_config_option` 换。（来自源码，未验证）
@@ -289,6 +294,8 @@ bot 没有「标为完成」的工具。身份靠每次叫醒发的一次性令�
 ## 5. 开发顺序
 
 每一步都能单独跑起来看效果，用户确认后再做下一步。
+
+**现状（2026-12-31）**：六步的代码都写完了。引擎有单元测试，两个后端都用真程序接假模型跑通了端到端（`e2e/`），Claude Code 还接真模型跑过。macOS 上的编译和启动靠 CI 验证；通知、菜单栏、访达启动时读环境变量、dsh 接真模型，要在用户的 Mac 上确认。
 
 1. **验证后端**：两个小程序，分别和 Claude Code、dsh 对话，跑通授权请求和恢复会话。在用户的真实网关下试 auto 模式。（假模型部分已完成；还差在用户的 Mac 上跑 `-real`）
 2. **核心逻辑**：数据库、bot、群、点名规则、任务状态、排队、上限、重启恢复。用假后端写测试。

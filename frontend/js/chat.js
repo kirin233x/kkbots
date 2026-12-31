@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef, useLayoutEffect } from '../vendor/preact-htm.js'
+import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
 import { store, set, act, bot, name, loadEarlier } from './store.js'
 import { Icon, Avatar, confirm, time } from './ui.js'
 import { Markdown } from './markdown.js'
@@ -35,7 +35,17 @@ function CopyButton({ text }) {
   return html`<button onClick=${async () => { await copy(text); setOk(true); setTimeout(() => setOk(false), 1500) }}>${ok ? '已复制' : '复制'}</button>`
 }
 
-function Message({ m, head, names }) {
+// 流式输出时整个列表每 100 毫秒刷一次，没变的文字消息不要重新解析。
+class Message extends Component {
+  shouldComponentUpdate(next) {
+    const p = this.props
+    // 卡片会读任务等别的状态，照常刷新。
+    return !!next.m.card || next.m !== p.m || next.head !== p.head || next.look !== p.look
+  }
+  render(props) { return html`<${MessageBody} ...${props}/>` }
+}
+
+function MessageBody({ m, head, names }) {
   if (m.kind === 'notice') return html`<div class="notice" id=${m.id}><span>${m.text}</span></div>`
   const mine = m.sender === 'user'
   const b = !mine && bot(m.sender)
@@ -99,6 +109,8 @@ function Messages({ c }) {
   const running = runs.filter(r => r.status === 'running')
   const queued = runs.filter(r => r.status === 'queued')
   const names = [...c.members.map(name), '所有人']
+  // 成员改名、换样子时消息要跟着重画。
+  const look = store.state.bots.map(b => [b.id, b.name, b.color, b.avatar].join()).join() + names.join()
 
   const toBottom = smooth => box.current?.scrollTo({ top: box.current.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
 
@@ -132,7 +144,7 @@ function Messages({ c }) {
     const day = new Date(m.created).toDateString()
     if (!prev || new Date(prev.created).toDateString() !== day) rows.push(html`<div class="day" key=${day}><span>${dayLabel(m.created)}</span></div>`)
     const head = !prev || prev.sender !== m.sender || prev.kind === 'notice' || new Date(m.created) - new Date(prev.created) > 5 * 60e3 || new Date(prev.created).toDateString() !== day
-    rows.push(html`<${Message} key=${m.id} m=${m} head=${head} names=${names}/>`)
+    rows.push(html`<${Message} key=${m.id} m=${m} head=${head} names=${names} look=${look}/>`)
     prev = m
   }
 
