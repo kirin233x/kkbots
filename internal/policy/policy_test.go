@@ -80,3 +80,26 @@ func TestCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestPatch(t *testing.T) {
+	root := t.TempDir()
+	e := Env{Workdir: root + "/work", DataDir: root + "/data", BotDir: root + "/data/bots/me", Home: root}
+	for text, want := range map[string]struct {
+		action  Action
+		mutates bool
+	}{
+		"*** Add File: a.txt\n+x":                                                         {Allow, true},
+		"*** Delete File: a.txt":                                                          {Allow, true},
+		"*** Update File: " + root + "/other/a.txt\n@@":                                   {Allow, true},
+		"*** Delete File: " + root + "/other/a.txt":                                       {Ask, true},
+		"*** Update File: ../other/a.txt\n*** Move to: b.txt\n":                           {Ask, true},
+		"*** Update File: " + root + "/data/bots/me/SOUL.md\n@@":                          {Allow, false},
+		"*** Add File: a.txt\n+x\n*** Add File: " + root + "/data/bots/you/MEMORY.md\n+x": {Deny, true},
+		"*** Add File: " + root + "/data/shared/COMMON.md\n+x":                            {Deny, false},
+	} {
+		v := Check(Call{Tool: "apply_patch", Edits: Patch("*** Begin Patch\n" + text + "\n*** End Patch")}, e)
+		if v.Action != want.action || v.Mutates != want.mutates {
+			t.Errorf("%q => %+v，应为 %+v", text, v, want)
+		}
+	}
+}

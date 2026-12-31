@@ -13,6 +13,7 @@ import (
 
 	"github.com/kirin233x/kkbots/internal/backend"
 	"github.com/kirin233x/kkbots/internal/backend/claude"
+	"github.com/kirin233x/kkbots/internal/backend/codex"
 	"github.com/kirin233x/kkbots/internal/backend/demo"
 	"github.com/kirin233x/kkbots/internal/backend/dsh"
 	"github.com/kirin233x/kkbots/internal/core"
@@ -42,7 +43,8 @@ func DataDir() (string, error) {
 
 // 从别的智能体会话里启动应用时，这些变量会让后端以为自己是子会话。
 var nested = []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION",
-	"CLAUDE_PID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN"}
+	"CLAUDE_PID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+	"CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED"}
 
 func baseEnv() []string {
 	return slices.DeleteFunc(os.Environ(), func(kv string) bool {
@@ -83,10 +85,10 @@ func Open() (*App, error) {
 		release()
 		return nil, err
 	}
-	backends := map[string]backend.Backend{"claude": claude.New(), "dsh": dsh.New()}
+	backends := map[string]backend.Backend{"claude": claude.New(), "codex": codex.New(), "dsh": dsh.New()}
 	// 演示模式：只用脚本假后端，不调用任何模型。
 	if os.Getenv("KKBOTS_DEMO") != "" {
-		backends = map[string]backend.Backend{"claude": demo.New(), "dsh": demo.New()}
+		backends = map[string]backend.Backend{"claude": demo.New("Claude Code", 1), "codex": demo.New("Codex", 2)}
 	}
 	c, err := core.Open(core.Options{
 		DataDir: dir, Backends: backends, BaseEnv: baseEnv(), Workdir: workdir,

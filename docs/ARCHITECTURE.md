@@ -10,7 +10,7 @@ internal/store       SQLite（modernc.org/sqlite，不依赖 cgo）
 internal/mention     点名规则
 internal/policy      工具调用分类：放行 / 要问 / 拒绝，以及是否改了东西
 internal/core        引擎：路由、排队、上限、任务状态、记忆、重启恢复。不依赖 Wails
-internal/backend     后端接口；claude、dsh、demo（脚本假后端，测试和演示用）
+internal/backend     后端接口；claude、codex、dsh、demo（脚本假后端，测试和演示用）
 internal/web         界面接口（HTTP + 事件流）和静态页面；bot 命令行工具的接口也在这里
 internal/app         把引擎、后端、接口装起来，两种入口共用
 internal/lock        同一个数据目录只让一个进程干活
@@ -20,6 +20,7 @@ internal/shellenv    从登录 shell 读环境变量
 frontend/            界面（Preact + htm，免构建）
   js/motion.js       动效底座：弹簧曲线、进出场、滑动高亮、高度过渡
   js/shape.js        bot 的样子：形状、眼睛、各种状态的动作
+  js/brain.js        选后端、模型、思考强度
   js/highlight.js    代码高亮（自己写的小分词器）
   js/create.js       新建 bot 的全屏页
 ```
@@ -29,6 +30,15 @@ frontend/            界面（Preact + htm，免构建）
 bot 在 shell 里运行 `"$KKBOTS_BIN" tool <名字> '<JSON>'`。应用每次叫醒 bot 时发一个一次性令牌（环境变量
 `KKBOTS_TICKET`；名字里不能带 TOKEN、KEY，dsh 会把这类变量从子进程里去掉），接口靠令牌认出是哪个 bot、哪个会话，不看参数里自报的身份。本轮结束令牌作废。
 界面接口和它分开，bot 拿不到界面的凭据，所以不能给自己的任务点「完成」。
+
+## 加一个后端
+
+实现 `backend.Backend` 的四个方法，在 `internal/app` 里登记：
+
+- `Info`：显示名和先后。
+- `Locate`：找可执行文件。
+- `Catalog`：报出能选的模型和每个模型支持的思考强度，不能调用模型。界面照着显示，核心和界面里都不写死型号。
+- `Run`：跑一轮。每次工具调用都要经过 `Observer.Check`，做不到就不能接。
 
 ## 一次叫醒
 
@@ -46,7 +56,7 @@ bot 在 shell 里运行 `"$KKBOTS_BIN" tool <名字> '<JSON>'`。应用每次叫
 | 层 | 命令 | 用什么 |
 | --- | --- | --- |
 | 引擎、点名、权限判断 | `go test ./...` | 脚本假后端 |
-| 端到端 | `KKBOTS_E2E=claude go test ./e2e/`（或 `dsh`） | 真的应用和后端程序，假模型 |
+| 端到端 | `KKBOTS_E2E=claude go test ./e2e/`（或 `codex`、`dsh`） | 真的应用和后端程序，假模型 |
 | 界面演示 | `KKBOTS_DEMO=1 go run . serve` | 脚本假后端，按关键词演各种情况 |
 
 CI（`.github/workflows/ci.yml`）在 Linux 上跑测试和端到端，在 macOS 上编出 `.app`、启动一次并截图。

@@ -80,7 +80,7 @@ type State struct {
 	Runs     []model.Run    `json:"runs"` // 只含没结束的
 	Cards    []PendingCard  `json:"cards"`
 	Settings model.Settings `json:"settings"`
-	Backends []string       `json:"backends"`
+	Backends []BackendInfo  `json:"backends"`
 	DataDir  string         `json:"dataDir"`
 }
 
@@ -95,8 +95,10 @@ type session struct {
 
 // Core 是引擎。
 type Core struct {
-	opt Options
-	st  *store.Store
+	found    []BackendInfo
+	catalogs map[string]cachedCatalog
+	opt      Options
+	st       *store.Store
 
 	mu       sync.Mutex
 	bots     map[string]*model.Bot
@@ -152,7 +154,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "root", func(v model.Root) { c.roots[v.ID] = &v }),
 		store.Load(st, "card", func(v PendingCard) { c.cards[v.ID] = &v }),
 		store.Load(st, "session", func(v session) { c.sessions[v.Key] = &v }),
-		store.Load(st, "settings", func(v model.Settings) { c.settings = v }),
+		store.Load(st, "settings", func(v savedSettings) { c.settings = v.current() }),
 	)
 	if err != nil {
 		st.Close()
@@ -161,6 +163,7 @@ func Open(opt Options) (*Core, error) {
 	for _, r := range c.runs {
 		c.order = max(c.order, r.Order)
 	}
+	c.locate()
 	if len(c.bots) == 0 && len(c.chats) == 0 {
 		if err := c.seed(); err != nil {
 			st.Close()
@@ -509,10 +512,12 @@ func (c *Core) snapshot() State {
 	sort.Slice(s.Chats, func(i, j int) bool { return s.Chats[i].Created.Before(s.Chats[j].Created) })
 	sort.Slice(s.Tasks, func(i, j int) bool { return s.Tasks[i].Num > s.Tasks[j].Num })
 	sort.Slice(s.Runs, func(i, j int) bool { return s.Runs[i].Order < s.Runs[j].Order })
-	for name := range c.opt.Backends {
-		s.Backends = append(s.Backends, name)
+	for _, v := range c.found {
+		used := slices.ContainsFunc(s.Bots, func(b model.Bot) bool { return b.Backend == v.ID })
+		if v.Found || !c.opt.Backends[v.ID].Info().Extra || used {
+			s.Backends = append(s.Backends, v)
+		}
 	}
-	sort.Strings(s.Backends)
 	return s
 }
 

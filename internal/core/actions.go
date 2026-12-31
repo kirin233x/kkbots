@@ -481,6 +481,7 @@ type BotInput struct {
 	Intro   string `json:"intro"`
 	Backend string `json:"backend"`
 	Model   string `json:"model"`
+	Effort  string `json:"effort"`
 	Workdir string `json:"workdir"`
 }
 
@@ -504,6 +505,7 @@ func (c *Core) checkBot(id string, in *BotInput) error {
 	if c.opt.Backends[in.Backend] == nil {
 		return errors.New("请选择后端")
 	}
+	in.Model, in.Effort = strings.TrimSpace(in.Model), strings.TrimSpace(in.Effort)
 	if in.Color == "" {
 		in.Color = "#5b7bf0"
 	}
@@ -540,7 +542,7 @@ func (c *Core) CreateBot(in BotInput, soul string) (string, error) {
 			return err
 		}
 		bot := &model.Bot{ID: newID("b"), Name: in.Name, Avatar: in.Avatar, Color: in.Color, Intro: in.Intro,
-			Backend: in.Backend, Model: in.Model, Workdir: in.Workdir, Created: time.Now()}
+			Backend: in.Backend, Model: in.Model, Effort: in.Effort, Workdir: in.Workdir, Created: time.Now()}
 		if strings.TrimSpace(soul) == "" {
 			soul = starterSoul(bot.Name, bot.Intro)
 		}
@@ -570,7 +572,7 @@ func (c *Core) UpdateBot(id string, in BotInput) error {
 			return err
 		}
 		bot.Name, bot.Avatar, bot.Color, bot.Intro = in.Name, in.Avatar, in.Color, in.Intro
-		bot.Backend, bot.Model, bot.Workdir = in.Backend, in.Model, in.Workdir
+		bot.Backend, bot.Model, bot.Effort, bot.Workdir = in.Backend, in.Model, in.Effort, in.Workdir
 		b.put("bot", id, bot)
 		if ch := c.chats["dm-"+id]; ch != nil {
 			ch.Name = bot.Name
@@ -730,7 +732,15 @@ func (c *Core) SaveSettings(s model.Settings) error {
 		if strings.TrimSpace(s.UserName) == "" {
 			s.UserName = "我"
 		}
+		for k, v := range s.Paths {
+			if v = strings.TrimSpace(v); v == "" {
+				delete(s.Paths, k)
+			} else {
+				s.Paths[k] = v
+			}
+		}
 		c.settings = s
+		c.locate()
 		b.put("settings", "settings", &c.settings)
 		return nil
 	})

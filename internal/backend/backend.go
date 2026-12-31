@@ -3,6 +3,11 @@ package backend
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/kirin233x/kkbots/internal/policy"
 )
@@ -12,8 +17,10 @@ type Request struct {
 	SessionID    string // 空表示新会话
 	Prompt       string
 	SystemPrompt string // 人格、记忆、群规则
-	Model        string
+	Model        string // 空表示后端默认
+	Effort       string // 思考强度，空表示默认
 	Workdir      string
+	Dirs         []string // 工作目录以外也允许写的地方（bot 自己的文件夹）
 	Env          []string // 完整环境变量
 	Binary       string   // 可执行文件，空表示用默认名字
 	Auto         bool     // 用后端自带的自动审查；否则由应用全部放行（四类仍要问）
@@ -35,7 +42,59 @@ type Observer interface {
 // Result 是干完后的最终回复。
 type Result struct{ Text string }
 
+// Info 是给界面看的介绍。
+type Info struct {
+	Name  string `json:"name"`
+	Order int    `json:"-"` // 界面里的先后
+	Extra bool   `json:"-"` // 没装就不在界面里提
+}
+
+// Model 是一个可选的模型。应用不认识具体型号，都由后端报上来。
+type Model struct {
+	ID      string   `json:"id"` // 空表示跟随后端默认
+	Name    string   `json:"name"`
+	Note    string   `json:"note"`
+	Efforts []string `json:"efforts"` // 支持的思考强度，从低到高；空表示不能调
+	Effort  string   `json:"effort"`  // 不指定强度时用的档位，不知道就空着
+	More    bool     `json:"more"`    // 旧型号，收在「更多」里
+}
+
+// Catalog 是后端现在能用的模型。
+type Catalog struct {
+	Models  []Model `json:"models"`
+	Problem string  `json:"problem"` // 能装能跑但还缺什么，例如没登录
+}
+
 // Backend 是一种智能体后端。取消 ctx 表示停止。
 type Backend interface {
+	Info() Info
+	// Locate 找可执行文件。configured 是用户在设置里填的路径。
+	Locate(configured string) (string, error)
+	// Catalog 查可选的模型，不调用模型。只看 req 里的 Workdir、Env、Binary。
+	Catalog(ctx context.Context, req Request) (Catalog, error)
 	Run(ctx context.Context, req Request, obs Observer) (Result, error)
+}
+
+// Find 找可执行文件：先看用户填的，再看 PATH，最后看常见位置（~ 开头表示用户目录）。
+func Find(title, name, configured string, places ...string) (string, error) {
+	if configured != "" {
+		p, err := exec.LookPath(configured)
+		if err != nil {
+			return "", fmt.Errorf("设置里填的 %s 路径用不了：%s", title, configured)
+		}
+		return p, nil
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p, nil
+	}
+	home, _ := os.UserHomeDir()
+	for _, p := range append([]string{"~/.local/bin/" + name, "/opt/homebrew/bin/" + name, "/usr/local/bin/" + name}, places...) {
+		if rest, ok := strings.CutPrefix(p, "~/"); ok {
+			p = filepath.Join(home, rest)
+		}
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("找不到 %s。请先安装，或在设置里填它的完整路径", title)
 }

@@ -1,4 +1,4 @@
-// Package fakellm 是一个假的 Anthropic Messages 接口，让两个后端在不花钱、
+// Package fakellm 是一个假的模型接口（Anthropic Messages 和 OpenAI Responses），让几个后端在不花钱、
 // 不要密钥的情况下稳定地发出指定的工具调用。
 //
 // 约定：用户消息里写 <CMD>命令</CMD> 就发一次 shell 调用；写
@@ -25,8 +25,9 @@ type Server struct {
 }
 
 var (
-	cmdRe  = regexp.MustCompile(`(?s)<CMD>(.*?)</CMD>`)
-	toolRe = regexp.MustCompile(`(?s)<TOOL name="([^"]+)">(.*?)</TOOL>`)
+	cmdRe   = regexp.MustCompile(`(?s)<CMD>(.*?)</CMD>`)
+	patchRe = regexp.MustCompile(`(?s)<PATCH>\n?(.*?)</PATCH>`)
+	toolRe  = regexp.MustCompile(`(?s)<TOOL name="([^"]+)">(.*?)</TOOL>`)
 )
 
 // Start 在本机随机端口上启动。
@@ -86,6 +87,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	if strings.HasSuffix(r.URL.Path, "/count_tokens") {
 		writeJSON(w, map[string]any{"input_tokens": 10})
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/responses") && r.Method == http.MethodPost {
+		s.responses(w, body)
 		return
 	}
 	if !strings.HasSuffix(r.URL.Path, "/messages") {

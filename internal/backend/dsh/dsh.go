@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,24 +28,72 @@ type Backend struct{}
 // New 返回后端。
 func New() *Backend { return &Backend{} }
 
-// Find 找 dsh 可执行文件。
-func Find(configured string) (string, error) {
-	if configured != "" {
-		return exec.LookPath(configured)
+// Info 实现 backend.Backend。
+func (*Backend) Info() backend.Info {
+	return backend.Info{Name: "DeepSeek Harness", Order: 3, Extra: true}
+}
+
+// Locate 实现 backend.Backend。
+func (*Backend) Locate(configured string) (string, error) {
+	return backend.Find("DeepSeek Harness", "dsh", configured, "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh")
+}
+
+// Catalog 开一个空会话，读它报的选项，不会调用模型。
+func (b *Backend) Catalog(ctx context.Context, req backend.Request) (backend.Catalog, error) {
+	var out backend.Catalog
+	bin, err := b.Locate(req.Binary)
+	if err != nil {
+		return out, err
 	}
-	if p, err := exec.LookPath("dsh"); err == nil {
-		return p, nil
+	p, err := proc.Start(req.Workdir, req.Env, bin, "--profile", "acp")
+	if err != nil {
+		return out, fmt.Errorf("启动 dsh 失败: %w", err)
 	}
-	home, _ := os.UserHomeDir()
-	for _, p := range []string{
-		filepath.Join(home, ".local/bin/dsh"), "/usr/local/bin/dsh",
-		"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh",
-	} {
-		if _, err := os.Stat(p); err == nil {
-			return p, nil
+	defer p.Stop()
+	s := &session{ctx: ctx, p: p, calls: map[string]policy.Call{}}
+	if _, err := s.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}); err != nil {
+		return out, err
+	}
+	r, err := s.call("session/new", map[string]any{"cwd": req.Workdir, "mcpServers": []any{}})
+	if err != nil {
+		return out, err
+	}
+	var efforts []string
+	effort, current := "", ""
+	var models []backend.Model
+	options, _ := r["configOptions"].([]any)
+	for _, o := range options {
+		list, _ := proc.Get(o, "options").([]any)
+		switch proc.Str(o, "id") {
+		case "reasoning_effort":
+			effort = proc.Str(o, "currentValue")
+			for _, v := range list {
+				efforts = append(efforts, proc.Str(v, "value"))
+			}
+		case "model":
+			current = proc.Str(o, "currentValue")
+			for _, g := range list {
+				inner, ok := proc.Get(g, "options").([]any)
+				if !ok {
+					inner = []any{g}
+				}
+				for _, v := range inner {
+					models = append(models, backend.Model{ID: proc.Str(v, "value"), Name: proc.Str(v, "name"), Note: proc.Str(v, "description")})
+				}
+			}
 		}
 	}
-	return "", errors.New("找不到 dsh")
+	first := backend.Model{Name: "默认"}
+	for _, m := range models {
+		if m.ID == current {
+			first.Note = m.Name
+		}
+	}
+	out.Models = append([]backend.Model{first}, models...)
+	for i := range out.Models {
+		out.Models[i].Efforts, out.Models[i].Effort = efforts, effort
+	}
+	return out, nil
 }
 
 type session struct {
@@ -83,11 +130,11 @@ func patch(dir, persona string) (string, error) {
 }
 
 // Run 实现 backend.Backend。
-func (*Backend) Run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
+func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
 	var none backend.Result
-	bin, err := Find(req.Binary)
+	bin, err := b.Locate(req.Binary)
 	if err != nil {
-		return none, errors.New("找不到 dsh。请先安装，或在设置里填它的完整路径")
+		return none, err
 	}
 	dir, err := os.MkdirTemp("", "kkbots-dsh-")
 	if err != nil {
@@ -135,6 +182,12 @@ func (*Backend) Run(ctx context.Context, req backend.Request, obs backend.Observ
 	if req.Model != "" {
 		if _, err := s.call("session/set_config_option", map[string]any{"sessionId": s.id, "configId": "model", "value": req.Model}); err != nil {
 			return none, fmt.Errorf("dsh 不支持模型 %s: %w", req.Model, err)
+		}
+	}
+
+	if req.Effort != "" {
+		if _, err := s.call("session/set_config_option", map[string]any{"sessionId": s.id, "configId": "reasoning_effort", "value": req.Effort}); err != nil {
+			return none, fmt.Errorf("dsh 不支持思考强度 %s: %w", req.Effort, err)
 		}
 	}
 

@@ -97,6 +97,8 @@ func (u *UI) call(method string, in request) (any, error) {
 		return map[string]string{"id": id}, err
 	case "deleteGroup":
 		return nil, c.DeleteGroup(in.ID)
+	case "catalog":
+		return c.Catalog(in.ID, in.Yes)
 	case "saveSettings":
 		return nil, c.SaveSettings(in.Settings)
 	case "common":

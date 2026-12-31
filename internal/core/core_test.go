@@ -27,9 +27,10 @@ type call struct {
 }
 
 type fake struct {
-	mu     sync.Mutex
-	calls  []call
-	handle func(call) (string, error)
+	mu       sync.Mutex
+	calls    []call
+	catalogs int
+	handle   func(call) (string, error)
 }
 
 var nameRe = regexp.MustCompile(`你是「([^」]+)」`)
@@ -52,6 +53,17 @@ type harness struct {
 }
 
 type runner struct{ h *harness }
+
+func (runner) Info() backend.Info { return backend.Info{Name: "假后端"} }
+
+func (runner) Locate(string) (string, error) { return "fake", nil }
+
+func (r runner) Catalog(_ context.Context, req backend.Request) (backend.Catalog, error) {
+	r.h.f.mu.Lock()
+	defer r.h.f.mu.Unlock()
+	r.h.f.catalogs++
+	return backend.Catalog{Models: []backend.Model{{Name: "默认"}, {ID: "m1", Name: req.Binary, Efforts: []string{"low", "high"}}}}, nil
+}
 
 func (r runner) Run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
 	token := env(req.Env, "KKBOTS_TICKET")
@@ -697,4 +709,47 @@ func TestManage(t *testing.T) {
 	}
 	h.send("还有人吗")
 	h.idle()
+}
+
+func TestModelAndEffort(t *testing.T) {
+	h := setup(t, func(call) (string, error) { return "好", nil })
+	b := h.bot("开发")
+	must(t, h.c.UpdateBot(b.ID, BotInput{Name: b.Name, Backend: b.Backend, Model: " m1 ", Effort: "high", Workdir: b.Workdir}))
+	h.send("@开发 你好")
+	h.idle()
+	h.f.mu.Lock()
+	req := h.f.calls[len(h.f.calls)-1].req
+	h.f.mu.Unlock()
+	if req.Model != "m1" || req.Effort != "high" || len(req.Dirs) != 1 {
+		t.Fatalf("%q %q %v", req.Model, req.Effort, req.Dirs)
+	}
+
+	// 目录会缓存；换了程序路径或要求刷新时重新查。
+	get := func(fresh bool, want int) {
+		t.Helper()
+		v, err := h.c.Catalog("claude", fresh)
+		must(t, err)
+		if len(v.Models) != 2 || v.Models[0].Efforts == nil || h.f.catalogs != want {
+			t.Fatalf("%+v 查了 %d 次", v, h.f.catalogs)
+		}
+	}
+	get(false, 1)
+	get(false, 1)
+	get(true, 2)
+	s := h.c.State().Settings
+	s.Paths = map[string]string{"claude": " /opt/x ", "codex": " "}
+	must(t, h.c.SaveSettings(s))
+	get(false, 3)
+	if got := h.c.State().Settings.Paths; len(got) != 1 || got["claude"] != "/opt/x" {
+		t.Fatal(got)
+	}
+}
+
+// 早先的设置把路径分开存，升级后不能丢。
+func TestOldPaths(t *testing.T) {
+	var s savedSettings
+	must(t, json.Unmarshal([]byte(`{"chainLimit":8,"claudePath":"/a/claude","dshPath":""}`), &s))
+	if got := s.current(); got.ChainLimit != 8 || len(got.Paths) != 1 || got.Paths["claude"] != "/a/claude" {
+		t.Fatalf("%+v", got)
+	}
 }

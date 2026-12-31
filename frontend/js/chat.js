@@ -8,9 +8,12 @@ import { chatStatus } from './sidebar.js'
 import { Avatar, moodOf } from './shape.js'
 import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { copy } from './api.js'
+import { brainText, useCatalog } from './brain.js'
 
 function Header({ c }) {
   const open = store.state.tasks.filter(t => t.chatId === c.id && t.status !== 'done').length
+  const b = c.kind === 'dm' && bot(c.members[0])
+  useCatalog(b?.backend, !!b?.model)
   const newTopic = async () => {
     if (await confirm('开始新话题', '成员会忘掉上面的对话重新开始。聊天记录和记忆都保留，正在做的事会停下。', '开始')) act('newTopic', { chatId: c.id })
   }
@@ -18,6 +21,7 @@ function Header({ c }) {
   return html`<header class="top">
     <${Unfold}/>
     <button class="title" title="详情" onClick=${() => toggle('info')}><${Roll} text=${c.name}/></button>
+    ${b && html`<button class="brain-tag" title="换模型和思考强度" onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'profile' } })}>${brainText(b, true)}</button>`}
     <span class="spacer"></span>
     <button class="tool" title="新话题：让成员忘掉上面的对话" aria-label="新话题" disabled=${!c.lastSeq} onClick=${newTopic}><${Icon} name="fresh"/></button>
     <button class="tool" title="任务" aria-label="任务" aria-pressed=${store.panel === 'tasks'} onClick=${() => toggle('tasks')}>

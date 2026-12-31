@@ -19,10 +19,11 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
-      - name: 端到端（真的 Claude Code，假模型）
+      - name: 端到端（真的 Claude Code 和 Codex，假模型）
         run: |
-          npm install -g @anthropic-ai/claude-code
+          npm install -g @anthropic-ai/claude-code @openai/codex
           KKBOTS_E2E=claude go test -count=1 -timeout 8m ./e2e/
+          KKBOTS_E2E=codex go test -count=1 -timeout 8m ./e2e/
   macos:
     runs-on: macos-latest
     steps:
@@ -31,10 +32,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./internal/...
-      - name: 端到端（真的 Claude Code，假模型）
+      - name: 端到端（真的 Claude Code 和 Codex，假模型）
         run: |
-          npm install -g @anthropic-ai/claude-code
+          npm install -g @anthropic-ai/claude-code @openai/codex
           KKBOTS_E2E=claude go test -count=1 -timeout 8m ./e2e/
+          KKBOTS_E2E=codex go test -count=1 -timeout 8m ./e2e/
       - run: scripts/build-mac.sh
       - name: 启动应用并截图
         run: |

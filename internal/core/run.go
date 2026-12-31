@@ -242,13 +242,13 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	botCopy, chatCopy := *bot, *chat
 	chatCopy.Members = slices.Clone(chat.Members)
 	req := backend.Request{
-		SessionID: sessionID, Model: bot.Model, Workdir: bot.Workdir,
+		SessionID: sessionID, Model: bot.Model, Effort: bot.Effort, Workdir: bot.Workdir, Dirs: []string{c.botDir(bot.ID)},
 		Auto: c.settings.PermissionMode == "auto",
 		Env: append(slices.Clone(c.opt.BaseEnv),
 			// 变量名不能带 TOKEN、KEY 之类的字样，有的后端会把它们从子进程里去掉。
 			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TICKET="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
 	}
-	req.Binary = c.binary(bot.Backend)
+	req.Binary = c.settings.Paths[bot.Backend]
 	c.wg.Add(1)
 	b.after = append(b.after, func() {
 		go func() {
@@ -277,16 +277,6 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 			c.finish(a, res, err, cause)
 		}()
 	})
-}
-
-func (c *Core) binary(backendName string) string {
-	switch backendName {
-	case "claude":
-		return c.settings.ClaudePath
-	case "dsh":
-		return c.settings.DshPath
-	}
-	return ""
 }
 
 func (c *Core) log(run, line string) {

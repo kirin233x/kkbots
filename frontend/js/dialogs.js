@@ -4,7 +4,8 @@ import { store, set, act, bot, chat, ordered, select, toast } from './store.js'
 import { Icon, Modal, Segments, Stepper, Toggle, confirm, useForm } from './ui.js'
 import { Avatar, Cluster } from './shape.js'
 import { Glide, Presence } from './motion.js'
-import { Looks, Place } from './create.js'
+import { Looks } from './create.js'
+import { Brain, Folder } from './brain.js'
 
 const close = () => set({ modal: null })
 
@@ -19,8 +20,8 @@ function BotEditor({ id, tab: first }) {
 
   const save = async () => {
     setBusy(true)
-    const { name, avatar, color, intro, backend, model, workdir } = form
-    let ok = await act('updateBot', { id, bot: { name, avatar, color, intro, backend, model: model.trim(), workdir } })
+    const { name, avatar, color, intro, backend, model, effort, workdir } = form
+    let ok = await act('updateBot', { id, bot: { name, avatar, color, intro, backend, model, effort, workdir } })
     for (const [key, file] of [['soul', 'SOUL.md'], ['memory', 'MEMORY.md']]) {
       if (ok && texts[key] !== undefined) ok = await act('saveBotFile', { id, file, text: texts[key] })
     }
@@ -45,7 +46,7 @@ function BotEditor({ id, tab: first }) {
         <input class="name" maxlength="20" aria-label="名字" autocomplete="off" spellcheck="false" ...${bind('name')}/>
         <input class="intro" placeholder="一句话说清它擅长什么" aria-label="一句话简介" autocomplete="off" ...${bind('intro')}/></div>
       <${Looks} form=${form} setForm=${setForm}/>
-      <${Place} form=${form} setForm=${setForm} bind=${bind}/>
+      <div class="rows"><${Brain} form=${form} setForm=${setForm}/><${Folder} form=${form} setForm=${setForm} bind=${bind}/></div>
     </div>`
 
   const tabs = html`<${Segments} label="栏目" value=${tab} onChange=${setTab} options=${[['profile', '资料'], ['soul', '人格'], ['memory', '记忆'], ['skills', '技能']]}/>`
@@ -101,8 +102,8 @@ function Settings() {
       <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
     </div>
     <div class="rows">
-      <label class="set"><span>Claude Code 路径</span><input class="bare" placeholder="自动查找" ...${line('claudePath')}/></label>
-      <label class="set"><span>dsh 路径</span><input class="bare" placeholder="自动查找" ...${line('dshPath')}/></label>
+      ${store.state.backends.map(b => html`<label class="set" key=${b.id}><span>${b.name}<small>${b.found ? '已找到' : '本机没找到'}</small></span><input class="bare" placeholder="自动查找" aria-label=${b.name + ' 路径'} defaultValue=${s.paths?.[b.id] || ''}
+        onBlur=${e => { const v = e.target.value.trim(); if (v !== (s.paths?.[b.id] || '')) { delete store.catalogs[b.id]; put({ paths: { ...s.paths, [b.id]: v } }) } }} onKeyDown=${e => e.key === 'Enter' && e.target.blur()}/></label>`)}
     </div>
     <p class="faint">数据在 <span class="path">${store.state.dataDir}</span>${store.host ? html`　<button class="link" onClick=${() => act('reveal', {})}>打开</button>` : ''}<br/>网关地址和密钥从环境变量读取，应用不保存。</p>
   </${Modal}>`

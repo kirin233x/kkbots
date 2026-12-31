@@ -1,14 +1,16 @@
 package core
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"slices"
+)
 
 // seed 是首次打开时自带的三个 bot 和一个群。
 func (c *Core) seed() error {
-	backend := "claude"
-	if c.opt.Backends[backend] == nil {
-		for name := range c.opt.Backends {
-			backend = name
-		}
+	// 用排在最前面、本机装了的那个后端。
+	backend := c.found[0].ID
+	if i := slices.IndexFunc(c.found, func(b BackendInfo) bool { return b.Found }); i >= 0 {
+		backend = c.found[i].ID
 	}
 	bots := []struct{ name, shape, color, intro, how, never string }{
 		{"主管", "clover", "#5b7bf0", "拆活、派活、汇总，自己不改代码",

@@ -1,6 +1,7 @@
 // 右侧面板：任务和详情。
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
-import { store, set, act, bot, name, backendName } from './store.js'
+import { store, set, act, bot, name } from './store.js'
+import { brainText, useCatalog } from './brain.js'
 import { Icon, Segments, confirm, time } from './ui.js'
 import { Avatar, moodOf } from './shape.js'
 import { Items, useAutoHeight, useFocus } from './motion.js'
@@ -85,6 +86,7 @@ function Info({ c }) {
   const b = c.kind === 'dm' && bot(c.members[0])
   const [files, setFiles] = useState(null)
   const notices = store.messages[c.id]?.length
+  useCatalog(b?.backend, !!b?.model)
   useEffect(() => {
     if (b) act('botFiles', { id: b.id }).then(f => f && setFiles(f))
     else setFiles(null)
@@ -94,7 +96,7 @@ function Info({ c }) {
     return html`<div class="panel-body info">
       <div class="portrait"><${Avatar} id=${b.id} size=${84} mood=${moodOf(b.id)} live=${true} watch=${true}/><h3>${b.name}</h3><p>${b.intro}</p></div>
       <div class="links">
-        <button onClick=${open('profile')}>资料<span>${backendName(b.backend)}${b.model ? ' · ' + b.model : ''}</span><${Icon} name="right" size=${14}/></button>
+        <button onClick=${open('profile')}>资料<span>${brainText(b, true)}</span><${Icon} name="right" size=${14}/></button>
         <button onClick=${open('soul')}>人格<${Icon} name="right" size=${14}/></button>
         <button onClick=${open('memory')}>记忆<span>${files?.memory?.trim() ? files.memory.trim().split('\n').filter(l => /^\s*[-*]/.test(l)).length + ' 条' : '还没有'}</span><${Icon} name="right" size=${14}/></button>
         <button onClick=${open('skills')}>技能<span>${files?.skills?.length ? files.skills.length + ' 个' : '还没有'}</span><${Icon} name="right" size=${14}/></button>

@@ -14,6 +14,7 @@ export const store = {
   state: null,
   messages: {}, // chatId -> 按 seq 排好的消息
   more: {},     // chatId -> 还有没有更早的
+  catalogs: {},
   streams: {},  // runId -> 正在打的字
   chat: saved('chat'),
   panel: saved('panel'), // null | 'tasks' | 'info'
@@ -80,8 +81,17 @@ export async function act(method, body) {
 
 export const bot = id => store.state?.bots.find(b => b.id === id)
 export const chat = id => store.state?.chats.find(c => c.id === id)
-// 后端的内部名换成给人看的名字。
-export const backendName = b => ({ claude: 'Claude Code', dsh: 'DeepSeek Harness' })[b] || b
+export const backendName = id => store.state?.backends.find(b => b.id === id)?.name || id
+
+// 后端 → 它报的模型目录。{ loading } | { models, problem } | { error }
+export async function loadCatalog(id, fresh = false) {
+  const old = store.catalogs[id]
+  if (old?.loading || old?.models && !old.problem && !fresh) return
+  store.catalogs[id] = { ...old, loading: true }
+  changed()
+  try { store.catalogs[id] = await call('catalog', { id, yes: fresh || !!old }) } catch (e) { store.catalogs[id] = { error: e.message } }
+  changed()
+}
 export const name = id => id === 'user' ? store.state.settings.userName : id === 'system' ? '系统' : bot(id)?.name || '已删除的 bot'
 
 function upsert(list, m) {

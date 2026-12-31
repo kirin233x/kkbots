@@ -32,6 +32,27 @@ type Call struct {
 	Tool    string
 	Command string // shell 类
 	Path    string // 读写文件类
+	Edits   []Edit // 一次改多个文件的补丁
+}
+
+// Edit 是补丁里对一个文件的改动。
+type Edit struct {
+	Path   string
+	Delete bool
+}
+
+var patchLine = regexp.MustCompile(`(?m)^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$`)
+
+// Patch 从 apply_patch 的内容里取出要动的文件。移动会删掉原文件。
+func Patch(text string) []Edit {
+	var out []Edit
+	for _, m := range patchLine.FindAllStringSubmatch(text, -1) {
+		if m[1] == "Move to" && len(out) > 0 {
+			out[len(out)-1].Delete = true
+		}
+		out = append(out, Edit{Path: m[2], Delete: m[1] == "Delete File"})
+	}
+	return out
 }
 
 // Env 是判断时需要的目录。
@@ -66,7 +87,7 @@ func kindOf(tool string) kind {
 	switch t {
 	case "bash", "pwsh", "shell", "terminal":
 		return kShell
-	case "write", "edit", "multiedit", "notebookedit", "str_replace", "create_file":
+	case "write", "edit", "multiedit", "notebookedit", "str_replace", "create_file", "apply_patch":
 		return kWrite
 	case "read", "glob", "grep", "ls", "notebookread", "read_file", "list":
 		return kRead
@@ -77,12 +98,32 @@ func kindOf(tool string) kind {
 	return kOther
 }
 
-// Check 判断一次调用。
+// Check 判断一次调用。补丁里的每个文件都要看，取最严的结果。
 func Check(c Call, e Env) Verdict {
+	v := check(c, e)
+	for _, f := range c.Edits {
+		w := check(Call{Tool: "write", Path: f.Path}, e)
+		if p := resolve(f.Path, e.Workdir, e); f.Delete && w.Action == Allow && !within(p, e.BotDir) && !within(p, e.Workdir) {
+			w.Action, w.Category = Ask, CatDelete
+		}
+		rank := map[Action]int{Allow: 0, Ask: 1, Deny: 2}
+		mutates := v.Mutates || w.Mutates
+		if rank[w.Action] > rank[v.Action] {
+			v = w
+		}
+		v.Mutates = mutates
+	}
+	return v
+}
+
+func check(c Call, e Env) Verdict {
 	switch kindOf(c.Tool) {
 	case kShell:
 		return checkShell(c.Command, e)
 	case kWrite:
+		if c.Path == "" && len(c.Edits) > 0 {
+			return Verdict{Action: Allow}
+		}
 		p := resolve(c.Path, e.Workdir, e)
 		if p == "" {
 			return Verdict{Action: Allow, Mutates: true}
@@ -498,12 +539,25 @@ func Describe(c Call) string {
 	case kShell:
 		return "运行命令 " + clip(c.Command)
 	case kWrite:
+		if c.Path == "" && len(c.Edits) > 0 {
+			names := make([]string, len(c.Edits))
+			for i, f := range c.Edits {
+				names[i] = f.Path
+			}
+			return "修改文件 " + clip(strings.Join(names, "、"))
+		}
 		return "修改文件 " + clip(c.Path)
 	case kRead:
 		if c.Path != "" {
 			return "查看 " + clip(c.Path)
 		}
 		return "搜索文件"
+	}
+	switch strings.ToLower(c.Tool) {
+	case "websearch", "web_search":
+		return "搜索网页"
+	case "webfetch", "web_fetch":
+		return "看网页"
 	}
 	return "使用工具 " + c.Tool
 }

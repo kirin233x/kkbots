@@ -17,7 +17,8 @@ type Bot struct {
 	Color   string    `json:"color"`
 	Intro   string    `json:"intro"`
 	Backend string    `json:"backend"`
-	Model   string    `json:"model"`
+	Model   string    `json:"model"`  // 空表示跟随后端默认
+	Effort  string    `json:"effort"` // 思考强度，空表示跟随模型默认
 	Workdir string    `json:"workdir"`
 	Created time.Time `json:"created"`
 }
@@ -185,13 +186,12 @@ type Root struct {
 
 // Settings 是用户可改的设置。
 type Settings struct {
-	ChainLimit     int    `json:"chainLimit"`
-	Concurrency    int    `json:"concurrency"`
-	TimeoutMinutes int    `json:"timeoutMinutes"`
-	PermissionMode string `json:"permissionMode"` // "auto" 或 "all"
-	ClaudePath     string `json:"claudePath"`
-	DshPath        string `json:"dshPath"`
-	Notify         bool   `json:"notify"`
-	UserName       string `json:"userName"`
-	Theme          string `json:"theme"` // "system"、"dark"、"light"
+	ChainLimit     int               `json:"chainLimit"`
+	Concurrency    int               `json:"concurrency"`
+	TimeoutMinutes int               `json:"timeoutMinutes"`
+	PermissionMode string            `json:"permissionMode"` // "auto" 或 "all"
+	Paths          map[string]string `json:"paths"`          // 后端 → 可执行文件的完整路径，没填就自动找
+	Notify         bool              `json:"notify"`
+	UserName       string            `json:"userName"`
+	Theme          string            `json:"theme"` // "system"、"dark"、"light"
 }

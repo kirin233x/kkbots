@@ -3,6 +3,7 @@
 //	kkbots              打开应用窗口
 //	kkbots serve        不开窗口，用浏览器访问
 //	kkbots tool <命令>  bot 在任务里调用应用的入口
+//	kkbots guard        后端的钩子程序，动手前问应用能不能做
 package main
 
 import (
@@ -46,6 +47,8 @@ func main() {
 	switch cmd {
 	case "tool":
 		err = tool(args)
+	case "guard":
+		os.Exit(guard())
 	case "serve":
 		err = serve(args)
 	case "help", "-h", "--help":
@@ -99,6 +102,31 @@ func tool(args []string) error {
 	}
 	fmt.Println(out.Data)
 	return nil
+}
+
+// guard 把钩子的输入转给应用，等它回答。用户要点卡片时会一直等。
+// 出任何问题都用退出码 2 表示拦下。
+func guard() int {
+	stop := func(why string) int {
+		fmt.Fprintln(os.Stderr, why)
+		return 2
+	}
+	url := os.Getenv("KKBOTS_GUARD")
+	if url == "" {
+		return stop("没有连上 kkbots，先不执行")
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	res, err := client.Post(url, "application/json", os.Stdin)
+	if err != nil {
+		return stop("kkbots 没有回应，先不执行")
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK {
+		return stop("kkbots 没有回应，先不执行")
+	}
+	_, _ = os.Stdout.Write(body)
+	return 0
 }
 
 func serve(args []string) error {

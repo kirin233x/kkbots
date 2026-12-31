@@ -19,10 +19,36 @@ import (
 )
 
 // Backend 是演示后端。
-type Backend struct{ Delay time.Duration }
+type Backend struct {
+	Delay time.Duration
+	info  backend.Info
+}
 
 // New 返回演示后端。
-func New() *Backend { return &Backend{Delay: 25 * time.Millisecond} }
+func New(name string, order int) *Backend {
+	return &Backend{Delay: 25 * time.Millisecond, info: backend.Info{Name: name, Order: order}}
+}
+
+// Info 实现 backend.Backend。
+func (d *Backend) Info() backend.Info { return d.info }
+
+// Locate 实现 backend.Backend。
+func (*Backend) Locate(string) (string, error) { return "demo", nil }
+
+// Catalog 给一份编出来的目录，看界面用。
+func (d *Backend) Catalog(ctx context.Context, _ backend.Request) (backend.Catalog, error) {
+	if err := pause(ctx, 20*d.Delay); err != nil {
+		return backend.Catalog{}, err
+	}
+	all := []string{"low", "medium", "high", "xhigh", "max"}
+	return backend.Catalog{Models: []backend.Model{
+		{Name: "默认", Note: "跟随 " + d.info.Name + " 自己的设置", Efforts: all},
+		{ID: "big", Name: "演示 大", Note: "最聪明，适合难题", Efforts: all, Effort: "medium"},
+		{ID: "mid", Name: "演示 中", Note: "日常干活", Efforts: all[:4], Effort: "medium"},
+		{ID: "small", Name: "演示 小", Note: "最快，适合简单问答"},
+		{ID: "old", Name: "演示 旧版", Note: "上一代", Efforts: all[:3], Effort: "low", More: true},
+	}}, nil
+}
 
 var nameRe = regexp.MustCompile(`你是「([^」]+)」`)
 

@@ -1,6 +1,7 @@
 // Package e2e 把真的 kkbots 程序、真的后端程序和假的模型接在一起跑。
 //
 //	KKBOTS_E2E=claude go test ./e2e/          需要装了 claude
+//	KKBOTS_E2E=codex CODEX=/路径/codex go test ./e2e/   需要装了 codex
 //	KKBOTS_E2E=dsh DSH=/路径/dsh go test ./e2e/   需要装了 dsh
 //
 // 不花钱、不用密钥，也不碰你自己的账号和设置。
@@ -28,6 +29,7 @@ import (
 type app struct {
 	t                     *testing.T
 	root, data, work, url string
+	effort                string
 	env                   []string
 	cmd                   *exec.Cmd
 	client                *http.Client
@@ -189,7 +191,7 @@ func (a *app) lastReply(chat string) string {
 func setup(t *testing.T) (*app, *fakellm.Server, string) {
 	which := os.Getenv("KKBOTS_E2E")
 	if which == "" {
-		t.Skip("设 KKBOTS_E2E=claude 或 dsh 才跑")
+		t.Skip("设 KKBOTS_E2E=claude、codex 或 dsh 才跑")
 	}
 	fake, err := fakellm.Start()
 	if err != nil {
@@ -221,19 +223,36 @@ func setup(t *testing.T) (*app, *fakellm.Server, string) {
 		"DSH_HOME=" + filepath.Join(home, ".dsh"), "DEEPSEEK_API_KEY=fake-key", "DEEPSEEK_BASE_URL=" + fake.URL,
 		"DSH_TELEMETRY_OTLP_URL=http://127.0.0.1:9",
 	}
+	// Codex 指到假模型服务。型号用真的，它决定给模型哪些工具。
+	_ = os.MkdirAll(filepath.Join(home, ".codex"), 0o700)
+	config := fmt.Sprintf("model = \"gpt-6.2-sol\"\nmodel_provider = \"fake\"\n[model_providers.fake]\nname = \"fake\"\nbase_url = \"%s/v1\"\nenv_key = \"ANTHROPIC_API_KEY\"\nwire_api = \"responses\"\n", fake.URL)
+	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	a.start()
 	t.Cleanup(a.stop)
-	if which == "dsh" {
-		// 把自带的三个 bot 换到 dsh 后端。
-		var s state
-		a.must("state", nil, &s)
-		if p := os.Getenv("DSH"); p != "" {
-			a.must("saveSettings", map[string]any{"settings": map[string]any{"chainLimit": 8, "concurrency": 3, "timeoutMinutes": 30, "permissionMode": "all", "dshPath": p, "userName": "我"}}, nil)
-		}
-		for _, b := range s.State.Bots {
-			a.must("updateBot", map[string]any{"id": b.ID, "bot": map[string]any{"name": b.Name, "color": b.Color, "intro": b.Intro, "backend": "dsh", "workdir": b.Workdir}}, nil)
-		}
+	// 把自带的三个 bot 都换到要测的后端，指定一个它自己报出来的思考强度。
+	paths := map[string]string{}
+	if p := os.Getenv(strings.ToUpper(which)); p != "" {
+		paths[which] = p
 	}
+	a.must("saveSettings", map[string]any{"settings": map[string]any{"chainLimit": 8, "concurrency": 3, "timeoutMinutes": 30, "permissionMode": "all", "paths": paths, "userName": "我"}}, nil)
+	var catalog struct {
+		Models []struct {
+			ID      string
+			Efforts []string
+		}
+		Problem string
+	}
+	a.must("catalog", map[string]any{"id": which}, &catalog)
+	if len(catalog.Models) < 2 || catalog.Models[0].ID != "" || len(catalog.Models[0].Efforts) < 3 || catalog.Problem != "" {
+		t.Fatalf("模型目录不对: %+v", catalog)
+	}
+	effort := catalog.Models[0].Efforts[1]
+	for _, b := range a.state().State.Bots {
+		a.must("updateBot", map[string]any{"id": b.ID, "bot": map[string]any{"name": b.Name, "color": b.Color, "intro": b.Intro, "backend": which, "effort": effort, "workdir": b.Workdir}}, nil)
+	}
+	a.effort = effort
 	return a, fake, which
 }
 
@@ -259,6 +278,10 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if n := len(a.state().State.Tasks); n != 0 {
 		t.Fatal("记忆不算改动，不该建任务")
+	}
+
+	if !strings.Contains(fake.Since(0), `"effort":"`+a.effort+`"`) {
+		t.Fatalf("思考强度 %s 没有传给模型", a.effort)
 	}
 
 	// 改了文件：自动建任务，待验收。续着上一个会话。
@@ -294,7 +317,7 @@ func TestEndToEnd(t *testing.T) {
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatal("拒绝了还是删了")
 	}
-	if which == "claude" && !strings.Contains(a.lastReply(dev), "先留着") {
+	if which != "dsh" && !strings.Contains(a.lastReply(dev), "先留着") {
 		t.Fatal("附言没有带给模型: " + a.lastReply(dev))
 	}
 	send(dev, "再删 "+cmd("rm "+outside))
@@ -314,6 +337,15 @@ func TestEndToEnd(t *testing.T) {
 	// 后端自带的记忆按工作目录存，几个 bot 共用目录就串了，必须是关着的。
 	if strings.Contains(fake.Since(0), "/.claude/projects/") {
 		t.Fatal("后端自带的自动记忆没关")
+	}
+
+	// 改了人格，老会话也要马上用新的。
+	a.must("saveBotFile", map[string]any{"id": strings.TrimPrefix(dev, "dm-"), "file": "SOUL.md", "text": "# 开发\n\n口头禅是阿巴阿巴"}, nil)
+	mark = fake.Mark()
+	send(dev, "你好")
+	a.idle()
+	if !strings.Contains(fake.Since(mark), "阿巴阿巴") {
+		t.Fatal("改了人格，老会话没有用上")
 	}
 
 	// 停止：正在跑的命令也要停掉。
@@ -381,5 +413,74 @@ func TestEndToEnd(t *testing.T) {
 	a.idle()
 	if req := fake.Since(mark); !strings.Contains(req, "先检查现状") {
 		t.Fatal("重启后没有告诉 bot 接着做")
+	}
+}
+
+// Codex 特有的几条：钩子没生效就不开工；补丁也要授权；沙箱模式下越出目录要问。
+func TestCodexGuard(t *testing.T) {
+	if os.Getenv("KKBOTS_E2E") != "codex" {
+		t.Skip("只测 Codex")
+	}
+	a, _, _ := setup(t)
+	dev := a.dm("开发")
+	send := func(text string) {
+		t.Helper()
+		a.must("send", map[string]any{"chatId": dev, "text": text}, nil)
+	}
+	card := func(kind string) (id, title string) {
+		a.wait("卡片", func() bool {
+			for _, c := range a.state().State.Cards {
+				if c.Kind == kind {
+					id, title = c.ID, c.Title
+				}
+			}
+			return id != ""
+		})
+		return id, title
+	}
+
+	outside := filepath.Join(a.root, "keep.txt")
+	_ = os.WriteFile(outside, []byte("x\n"), 0o600)
+	send("<PATCH>*** Begin Patch\n*** Delete File: " + outside + "\n*** End Patch\n</PATCH>")
+	id, _ := card("permission")
+	a.must("answer", map[string]any{"id": id, "yes": false, "text": "别删"}, nil)
+	a.idle()
+	if _, err := os.Stat(outside); err != nil || !strings.Contains(a.lastReply(dev), "别删") {
+		t.Fatal("补丁绕过了授权: " + a.lastReply(dev))
+	}
+
+	var s struct {
+		State struct{ Settings map[string]any }
+	}
+	a.must("state", nil, &s)
+	s.State.Settings["permissionMode"] = "auto"
+	a.must("saveSettings", map[string]any{"settings": s.State.Settings}, nil)
+	beyond := filepath.Join(a.root, "beyond.txt")
+	send(`<TOOL name="exec_command">` + `{"cmd":"echo hi > ` + beyond + `","sandbox_permissions":"require_escalated","justification":"要写到外面"}</TOOL>`)
+	id, title := card("permission")
+	if !strings.Contains(title, "越出工作目录") {
+		t.Fatal(title)
+	}
+	a.must("answer", map[string]any{"id": id, "yes": true}, nil)
+	a.idle()
+	if _, err := os.Stat(beyond); err != nil {
+		t.Fatal("允许了却没做: " + a.lastReply(dev))
+	}
+
+	config := filepath.Join(a.root, "home", ".codex", "config.toml")
+	b, _ := os.ReadFile(config)
+	_ = os.WriteFile(config, append(b, "\n[features]\nhooks = false\n"...), 0o600)
+	send(cmd("echo bad > bad.txt"))
+	id, _ = card("timeout")
+	a.idle()
+	if _, err := os.Stat(filepath.Join(a.work, "bad.txt")); err == nil {
+		t.Fatal("钩子关掉后仍然开工了")
+	}
+	found := false
+	for _, m := range a.messages(dev) {
+		found = found || m.Card != nil && strings.Contains(m.Card.Detail, "授权检查")
+	}
+	if !found {
+		t.Fatal("没有说明为什么不开工")
 	}
 }

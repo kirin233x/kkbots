@@ -27,6 +27,58 @@ type Backend struct {
 // New 返回后端。
 func New() *Backend { return &Backend{snapshot: map[string]bool{}} }
 
+// Info 实现 backend.Backend。
+func (*Backend) Info() backend.Info { return backend.Info{Name: "Claude Code", Order: 1} }
+
+// Locate 实现 backend.Backend。
+func (*Backend) Locate(configured string) (string, error) {
+	return backend.Find("Claude Code", "claude", configured, "~/.claude/local/claude")
+}
+
+// Catalog 用初始化握手拿模型列表，不会调用模型。
+func (b *Backend) Catalog(ctx context.Context, req backend.Request) (backend.Catalog, error) {
+	var out backend.Catalog
+	bin, err := b.Locate(req.Binary)
+	if err != nil {
+		return out, err
+	}
+	p, err := proc.Start(req.Workdir, req.Env, bin, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	if err != nil {
+		return out, fmt.Errorf("启动 Claude Code 失败: %w", err)
+	}
+	defer p.Stop()
+	_ = p.Send(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize"}})
+	for {
+		select {
+		case <-ctx.Done():
+			return out, errors.New("Claude Code 没有响应")
+		case m, ok := <-p.In:
+			if !ok {
+				return out, fmt.Errorf("Claude Code 意外退出: %s", clip(p.Stderr(), 300))
+			}
+			if m["type"] != "control_response" {
+				continue
+			}
+			list, _ := proc.Get(m, "response", "response", "models").([]any)
+			for _, v := range list {
+				e := backend.Model{ID: proc.Str(v, "value"), Name: proc.Str(v, "displayName"), Note: proc.Str(v, "description")}
+				e.More, _ = proc.Get(v, "overflow").(bool)
+				levels, _ := proc.Get(v, "supportedEffortLevels").([]any)
+				for _, l := range levels {
+					if s, ok := l.(string); ok {
+						e.Efforts = append(e.Efforts, s)
+					}
+				}
+				if e.ID == "default" {
+					e.ID, e.Name = "", "默认"
+				}
+				out.Models = append(out.Models, e)
+			}
+			return out, nil
+		}
+	}
+}
+
 var errNoSession = errors.New("找不到原来的会话")
 
 // Run 实现 backend.Backend。
@@ -76,6 +128,9 @@ func (b *Backend) args(req backend.Request, bin string) []string {
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
+	if req.Effort != "" {
+		args = append(args, "--effort", req.Effort)
+	}
 	if req.SessionID != "" {
 		args = append(args, "--resume", req.SessionID)
 	}
@@ -92,13 +147,9 @@ type run struct {
 }
 
 func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
-	bin := req.Binary
-	if bin == "" {
-		bin = "claude"
-	}
-	path, err := exec.LookPath(bin)
+	path, err := b.Locate(req.Binary)
 	if err != nil {
-		return backend.Result{}, fmt.Errorf("找不到 Claude Code（%s）。请先安装，或在设置里填它的完整路径", bin)
+		return backend.Result{}, err
 	}
 	// Claude Code 自带的自动记忆按工作目录存，几个 bot 共用目录就会看到彼此记的东西，关掉。
 	env := append(slices.Clone(req.Env), "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")

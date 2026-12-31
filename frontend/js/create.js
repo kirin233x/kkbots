@@ -1,7 +1,8 @@
 // 新建 bot 的全屏页：先看见它，再给它名字。建好后它飞进自己的会话。
 import { html, useState, useRef, useLayoutEffect } from '../vendor/preact-htm.js'
-import { store, set, act, bot, chat, select, backendName } from './store.js'
-import { Icon, Segments, useForm } from './ui.js'
+import { store, set, act, bot, chat, select } from './store.js'
+import { Icon, useForm } from './ui.js'
+import { Brain, Folder, brainText } from './brain.js'
 import { Avatar, noticeTyping, palette, shapes, tint, formOf } from './shape.js'
 import { Glide, animate, calm, ease, lastPress, useAutoHeight } from './motion.js'
 
@@ -22,26 +23,13 @@ export function Looks({ form, setForm }) {
   </div>`
 }
 
-// Place 是后端、模型、工作目录。
-export function Place({ form, setForm, bind }) {
-  const pick = async () => {
-    const out = await act('pickDirectory')
-    if (out?.path) setForm(f => ({ ...f, workdir: out.path }))
-  }
-  return html`<div class="rows">
-    <div class="set"><span>后端</span><${Segments} label="后端" value=${form.backend} options=${store.state.backends.map(b => [b, backendName(b)])} onChange=${v => setForm(f => ({ ...f, backend: v }))}/></div>
-    <label class="set"><span>模型</span><input class="bare" placeholder="用后端默认的" ...${bind('model')}/></label>
-    <label class="set"><span>工作目录</span><input class="bare" placeholder="默认目录" title=${form.workdir} ...${bind('workdir')}/>${store.host && html`<button type="button" class="quiet" onClick=${pick}>选择</button>`}</label>
-  </div>`
-}
-
 const wait = ms => new Promise(r => setTimeout(r, ms))
 
 export function Create() {
   const taken = new Set(store.state.bots.map(formOf))
   const { form, setForm, bind, busy, setBusy } = useForm({
     name: '', avatar: 'shape:' + (shapes.find(s => !taken.has(s)) || shapes[store.state.bots.length % shapes.length]), color: palette.find(c => !store.state.bots.some(b => tint(b.color) === c)) || palette[store.state.bots.length % palette.length], intro: '',
-    backend: store.state.backends.includes('claude') ? 'claude' : store.state.backends[0], model: '', workdir: store.state.bots[0]?.workdir || '',
+    backend: (store.state.backends.find(b => b.found) || store.state.backends[0]).id, model: '', effort: '', workdir: store.state.bots[0]?.workdir || '',
   })
   const [template, setTemplate] = useState(null)
   const [more, setMore] = useState(false)
@@ -83,7 +71,7 @@ export function Create() {
     typing.current++
     setBusy(true)
     const soul = template ? template.soul.replace(/^# .*/, '# ' + label) : ''
-    const out = await act('createBot', { bot: { ...form, name: label, intro: form.intro.trim(), model: form.model.trim() }, soul })
+    const out = await act('createBot', { bot: { ...form, name: label, intro: form.intro.trim() }, soul })
     if (!out) {
       setBusy(false)
       setOops(true)
@@ -107,7 +95,7 @@ export function Create() {
       <input class="intro" placeholder="一句话说清它擅长什么" aria-label="一句话简介" autocomplete="off" ...${field('intro')}/>
       <${Looks} form=${form} setForm=${setForm}/>
       <div class="starts"><span>从现成的开始</span>${templates.map(t => html`<button type="button" aria-pressed=${template === t} onClick=${() => use(t)}>${t.key}</button>`)}</div>
-      <div class="extra" ref=${extra}>${more ? html`<${Place} form=${form} setForm=${setForm} bind=${bind}/>` : html`<button type="button" class="quiet" onClick=${() => setMore(true)}>后端、模型、工作目录</button>`}</div>
+      <div class="extra" ref=${extra}>${more ? html`<div class="rows"><${Brain} form=${form} setForm=${setForm}/><${Folder} form=${form} setForm=${setForm} bind=${bind}/></div>` : html`<button type="button" class="quiet" onClick=${() => setMore(true)}>用 ${brainText(form)}${form.model ? '' : '，默认模型'}<${Icon} name="right" size=${14}/></button>`}</div>
       <button class="primary large" disabled=${busy || !form.name.trim()}>${busy ? '马上就好' : form.name.trim() ? `创建「${form.name.trim()}」` : '创建'}</button>
     </form>
   </div>`
