@@ -126,7 +126,7 @@ func desktop() error {
 	wapp.Menu.SetApplicationMenu(menu)
 
 	window = wapp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "kkbots", Width: 1180, Height: 800, MinWidth: 720, MinHeight: 520, URL: "/",
+		Title: "kkbots", Width: 1180, Height: 800, MinWidth: 780, MinHeight: 520, URL: "/",
 		BackgroundColour: application.NewRGB(18, 19, 23),
 		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
 	})
