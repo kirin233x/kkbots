@@ -120,6 +120,7 @@ func desktop() error {
 	menu := wapp.Menu.New()
 	if runtime.GOOS == "darwin" {
 		menu.AddRole(application.AppMenu)
+		menu.AddRole(application.FileMenu) // ⌘W 关窗口
 	}
 	menu.AddRole(application.EditMenu)
 	menu.AddRole(application.WindowMenu)

@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
-import { store, set, act, bot, name, loadEarlier } from './store.js'
+import { store, set, act, bot, name, loadEarlier, backendName } from './store.js'
 import { Icon, Avatar, confirm, time } from './ui.js'
 import { Markdown } from './markdown.js'
 import { Card } from './cards.js'
@@ -10,7 +10,7 @@ import { copy } from './api.js'
 function Header({ c }) {
   const open = store.state.tasks.filter(t => t.chatId === c.id && t.status !== 'done').length
   const b = c.kind === 'dm' && bot(c.members[0])
-  const sub = b ? [b.intro, b.backend, b.model].filter(Boolean).join(' · ') : c.members.map(name).join('、')
+  const sub = b ? [b.intro, backendName(b.backend), b.model].filter(Boolean).join(' · ') : c.members.map(name).join('、')
   const newTopic = async () => {
     if (await confirm('开始新话题', '成员会忘掉上面的对话重新开始。聊天记录和记忆都保留，正在做的事会停下。', '开始')) act('newTopic', { chatId: c.id })
   }

@@ -1,6 +1,6 @@
 // 右侧面板：任务和详情。
 import { html, useState, useEffect } from '../vendor/preact-htm.js'
-import { store, set, act, bot, name } from './store.js'
+import { store, set, act, bot, name, backendName } from './store.js'
 import { Icon, Avatar, confirm, time } from './ui.js'
 import { Markdown } from './markdown.js'
 
@@ -98,7 +98,7 @@ function Info({ c }) {
     return html`<div class="panel-body info">
       <div class="hero"><${Avatar} id=${b.id} size=${72}/><h3>${b.name}</h3><p class="muted">${b.intro}</p></div>
       <dl>
-        <dt>后端</dt><dd>${b.backend}${b.model ? ' · ' + b.model : ''}</dd>
+        <dt>后端</dt><dd>${backendName(b.backend)}${b.model ? ' · ' + b.model : ''}</dd>
         <dt>工作目录</dt><dd class="path">${b.workdir}</dd>
       </dl>
       <div class="card-actions">

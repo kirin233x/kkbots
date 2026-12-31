@@ -73,6 +73,8 @@ export async function act(method, body) {
 
 export const bot = id => store.state?.bots.find(b => b.id === id)
 export const chat = id => store.state?.chats.find(c => c.id === id)
+// 后端的内部名换成给人看的名字。
+export const backendName = b => ({ claude: 'Claude Code', dsh: 'DeepSeek Harness (dsh)' })[b] || b
 export const name = id => id === 'user' ? store.state.settings.userName : id === 'system' ? '系统' : bot(id)?.name || '已删除的 bot'
 
 function upsert(list, m) {

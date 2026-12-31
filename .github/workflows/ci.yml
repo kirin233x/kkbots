@@ -56,6 +56,20 @@ jobs:
           tasks=$(sqlite3 "$RUNNER_TEMP/data/kkbots.db" "select count(*) from obj where kind='task'")
           echo "任务数 $tasks"
           test "$tasks" -ge 2
+      - name: 关窗口继续跑、重新打开、退出
+        run: |
+          windows() { osascript -e 'tell application "System Events" to count windows of process "kkbots"'; }
+          key() { osascript -e 'tell application "System Events" to set frontmost of process "kkbots" to true' -e 'delay 1' -e "tell application \"System Events\" to keystroke \"$1\" using command down"; }
+          test "$(windows)" = 1
+          key w; sleep 3
+          pgrep -x kkbots
+          test "$(windows)" = 0
+          screencapture -x shots/closed.png || true
+          open build/out/kkbots.app; sleep 4
+          test "$(windows)" = 1
+          screencapture -x shots/reopened.png || true
+          key q; sleep 5
+          ! pgrep -x kkbots
       - if: always()
         run: cat shots/app.log || true
       - run: ditto -c -k --keepParent build/out/kkbots.app kkbots-mac.zip

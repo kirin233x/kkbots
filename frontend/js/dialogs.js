@@ -1,6 +1,6 @@
 // 各种弹窗。
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
-import { store, set, act, bot, chat, name, select, toast } from './store.js'
+import { store, set, act, bot, chat, name, select, toast, backendName } from './store.js'
 import { Modal, Avatar, confirm, useForm } from './ui.js'
 
 const close = () => set({ modal: null })
@@ -76,7 +76,7 @@ function BotEditor({ id, tab: first }) {
     </div>
     <div class="columns">
       <div class="field"><label for="f-backend">后端</label><select id="f-backend" value=${form.backend} onChange=${bind('backend').onInput}>
-        ${store.state.backends.map(b => html`<option value=${b} selected=${b === form.backend}>${{ claude: 'Claude Code', dsh: 'DeepSeek Harness (dsh)' }[b] || b}</option>`)}
+        ${store.state.backends.map(b => html`<option value=${b} selected=${b === form.backend}>${backendName(b)}</option>`)}
       </select></div>
       <div class="field"><label for="f-model">模型</label><input id="f-model" placeholder="留空用后端默认" ...${bind('model')}/></div>
     </div>
