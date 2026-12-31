@@ -80,9 +80,17 @@ export function mend(s) {
   const cut = s.lastIndexOf('\n\n') + 1
   let tail = s.slice(cut)
   if (/^\s*\|/.test(tail) && (tail.match(/\n/g) || []).length < 3) return s.slice(0, cut)
-  tail = tail.replace(/(^|\n)\s*([-*+]|\d+\.?|#{1,4}|`{1,2}|>)$/, '$1').replace(/\*+$/, m => m.length === 2 && (tail.match(/\*\*/g) || []).length % 2 === 0 ? m : '')
-  if ((tail.match(/\*\*/g) || []).length % 2) tail += '**'
-  if ((tail.match(/`/g) || []).length % 2) tail += '`'
+  tail = tail.replace(/(^|\n)\s*([-*+]|\d+\.?|#{1,4}|>|`{1,2})$/, '$1')
+  // 没写完的行内标记：刚开头就先藏着，写到一半就补上另一半。
+  const close = (mark, rest) => {
+    if ((rest.split(mark).length - 1) % 2 === 0) return
+    tail = tail.endsWith(mark) ? tail.slice(0, -mark.length) : tail.trimEnd() + mark
+  }
+  close('`', tail)
+  const prose = () => tail.replace(/`[^`]*`/g, '').replace(/(^|\n)\s*\*\s/g, '$1')
+  if (/(^|[^*])\*$/.test(tail) && (prose().slice(0, -1).split('**').length - 1) % 2) tail = tail.slice(0, -1)
+  close('**', prose())
+  close('*', prose().replaceAll('**', ''))
   return s.slice(0, cut) + tail
 }
 
