@@ -135,10 +135,10 @@ input.bare, textarea.bare, input.name, input.intro, input.find { background: non
 @keyframes item-in { from { opacity: 0; transform: scale(.94); } }
 .glide { position: absolute; left: 0; top: 0; z-index: -1; border-radius: 11px; background: var(--fill-2); transition: transform .42s var(--glide), width .42s var(--glide), height .42s var(--glide), opacity .2s; pointer-events: none; }
 .sizing { overflow: hidden !important; }
-.roll { display: inline-grid; overflow: hidden; vertical-align: bottom; min-width: 0; }
+.roll { display: inline-grid; position: relative; text-align: left; overflow: hidden; vertical-align: bottom; min-width: 0; }
 .roll > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roll > .in { animation: roll-in .42s var(--glide); }
-.roll > .out { animation: roll-out .3s var(--glide) forwards; }
+.roll > .out { position: absolute; left: 0; top: 0; max-width: 100%; animation: roll-out .3s var(--glide) forwards; }
 @keyframes roll-in { from { opacity: 0; transform: translateY(70%); } }
 @keyframes roll-out { to { opacity: 0; transform: translateY(-70%); } }
 
@@ -246,7 +246,7 @@ body.mac .layout.folded .top:has(.unfold) { padding-left: 86px; }
 .doing .roll > .in, .doing .roll > :last-child { animation: roll-in .42s var(--glide), sheen 2.4s linear infinite; }
 .doing.blocked .roll > span { color: var(--alert); background: none; }
 .turn-tools { position: absolute; top: 100%; z-index: 2; display: flex; align-items: center; height: 26px; opacity: 0; transform: translateY(-4px); transition: opacity .18s, transform .3s var(--glide); font-size: 12px; color: var(--faint); }
-.theirs .turn-tools { left: 34px; }
+.theirs .turn-tools { top: 1px; right: 0; background: var(--sheet); border-radius: 99px; }
 .mine .turn-tools { right: 6px; }
 .turn-tools span { padding: 0 6px; }
 .turn-tools button { background: none; height: 24px; padding: 0 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
