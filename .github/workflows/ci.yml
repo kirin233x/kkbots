@@ -1,0 +1,54 @@
+name: CI
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: 端到端（真的 Claude Code，假模型）
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          KKBOTS_E2E=claude go test -count=1 -timeout 8m ./e2e/
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./internal/...
+      - run: scripts/build-mac.sh
+      - name: 启动应用并截图
+        run: |
+          mkdir -p shots
+          open -n build/out/kkbots.app --env KKBOTS_DEMO=1 --env KKBOTS_DATA="$RUNNER_TEMP/data" --env KKBOTS_WORKDIR="$RUNNER_TEMP/work" --stdout shots/app.log --stderr shots/app.log
+          sleep 20
+          screencapture -x shots/screen.png || true
+          pgrep -x kkbots
+          test -f "$RUNNER_TEMP/data/kkbots.db"
+      - if: always()
+        run: cat shots/app.log || true
+      - run: ditto -c -k --keepParent build/out/kkbots.app kkbots-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kkbots-mac-arm64
+          path: kkbots-mac.zip
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-screenshot
+          path: shots

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"runtime"
@@ -66,7 +67,7 @@ func (n *notifier) send(id string, note core.Notification) {
 func desktop() error {
 	_ = shellenv.Load()
 
-	var handler atomic.Pointer[web.UI]
+	var handler atomic.Pointer[http.Handler]
 	var window *application.WebviewWindow
 	var opened *app.App
 	show := func() {
@@ -87,7 +88,7 @@ func desktop() error {
 			DisableLogging: true,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if h := handler.Load(); h != nil {
-					h.ServeHTTP(w, r)
+					(*h).ServeHTTP(w, r)
 					return
 				}
 				http.Error(w, "正在启动", http.StatusServiceUnavailable)
@@ -109,10 +110,11 @@ func desktop() error {
 	// 单实例检查在 New 里做过了，之后再打开数据。
 	a, err := app.Open()
 	if err != nil {
-		return err
+		return failed(wapp, &handler, err)
 	}
 	opened = a
-	handler.Store(&web.UI{Core: a.Core, Assets: assets(), Host: host{wapp}})
+	var ui http.Handler = &web.UI{Core: a.Core, Assets: assets(), Host: host{wapp}}
+	handler.Store(&ui)
 
 	// macOS 上没有编辑菜单的话，输入框里不能复制粘贴。
 	menu := wapp.Menu.New()
@@ -186,4 +188,16 @@ func desktop() error {
 		}
 	}()
 	return wapp.Run()
+}
+
+// failed 在窗口里说明为什么没启动起来：从访达打开的应用看不到终端输出。
+func failed(wapp *application.App, handler *atomic.Pointer[http.Handler], cause error) error {
+	var page http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><body style="font:15px/1.8 sans-serif;padding:48px;background:#121317;color:#e9eaef"><h2>kkbots 没能启动</h2><p>%s</p>`, html.EscapeString(cause.Error()))
+	})
+	handler.Store(&page)
+	wapp.Window.NewWithOptions(application.WebviewWindowOptions{Title: "kkbots", Width: 520, Height: 300, URL: "/"})
+	_ = wapp.Run()
+	return cause
 }
