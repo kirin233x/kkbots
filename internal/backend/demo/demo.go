@@ -41,7 +41,7 @@ func tool(req backend.Request, name string, args any) error {
 	if err != nil {
 		return err
 	}
-	r.Header.Set("authorization", "Bearer "+env(req.Env, "KKBOTS_TOKEN"))
+	r.Header.Set("authorization", "Bearer "+env(req.Env, "KKBOTS_TICKET"))
 	res, err := http.DefaultClient.Do(r)
 	if err != nil {
 		return err
@@ -86,7 +86,7 @@ func pause(ctx context.Context, t time.Duration) error {
 func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
 	var none backend.Result
 	if req.SessionID == "" {
-		obs.Session("demo-" + env(req.Env, "KKBOTS_TOKEN")[:8])
+		obs.Session("demo-" + env(req.Env, "KKBOTS_TICKET")[:8])
 	}
 	name := "bot"
 	if m := nameRe.FindStringSubmatch(req.SystemPrompt); m != nil {

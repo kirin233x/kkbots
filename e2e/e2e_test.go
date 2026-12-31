@@ -1,0 +1,380 @@
+// Package e2e 把真的 kkbots 程序、真的后端程序和假的模型接在一起跑。
+//
+//	KKBOTS_E2E=claude go test ./e2e/          需要装了 claude
+//	KKBOTS_E2E=dsh DSH=/路径/dsh go test ./e2e/   需要装了 dsh
+//
+// 不花钱、不用密钥，也不碰你自己的账号和设置。
+package e2e
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/kirin233x/kkbots/internal/fakellm"
+)
+
+type app struct {
+	t                     *testing.T
+	root, data, work, url string
+	env                   []string
+	cmd                   *exec.Cmd
+	client                *http.Client
+}
+
+func (a *app) start() {
+	a.cmd = exec.Command(filepath.Join(a.root, "kkbots"), "serve", "--port", "0")
+	a.cmd.Env, a.cmd.Stderr = a.env, os.Stderr
+	out, err := a.cmd.StdoutPipe()
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	if err := a.cmd.Start(); err != nil {
+		a.t.Fatal(err)
+	}
+	lines := bufio.NewScanner(out)
+	for lines.Scan() {
+		if m := regexp.MustCompile(`(http://127\.0\.0\.1:\d+)/\?token=`).FindStringSubmatch(lines.Text()); m != nil {
+			a.url = m[1]
+			go func() { _, _ = io.Copy(io.Discard, out) }()
+			return
+		}
+	}
+	a.t.Fatal("应用没有启动")
+}
+
+func (a *app) stop() {
+	_ = a.cmd.Process.Signal(syscall.SIGTERM)
+	_ = a.cmd.Wait()
+}
+
+func (a *app) call(method string, body any, out any) error {
+	b, _ := json.Marshal(body)
+	if body == nil {
+		b = []byte("{}")
+	}
+	req, _ := http.NewRequest(http.MethodPost, a.url+"/api/"+method, bytes.NewReader(b))
+	req.Header.Set("content-type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "kkbots", Value: "e2e-token"})
+	res, err := a.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	var r struct {
+		OK    bool
+		Error string
+		Data  json.RawMessage
+	}
+	if err := json.NewDecoder(res.Body).Decode(&r); err != nil {
+		return err
+	}
+	if !r.OK {
+		return fmt.Errorf("%s", r.Error)
+	}
+	if out != nil {
+		return json.Unmarshal(r.Data, out)
+	}
+	return nil
+}
+
+func (a *app) must(method string, body any, out any) {
+	a.t.Helper()
+	if err := a.call(method, body, out); err != nil {
+		a.t.Fatalf("%s: %v", method, err)
+	}
+}
+
+type state struct {
+	State struct {
+		Bots  []struct{ ID, Name, Backend, Workdir, Avatar, Color, Intro, Model string }
+		Chats []struct{ ID, Kind, Name string }
+		Tasks []struct {
+			ID, Title, Status, Assignee, Result, LastRun string
+			Num                                          int
+			Changed                                      bool
+		}
+		Runs  []struct{ ID, Status string }
+		Cards []struct{ ID, Kind, ChatID, Title string }
+	}
+}
+
+type message struct {
+	Sender, Kind, Text, RunID string
+	Card                      *struct{ Status, Detail, Title string }
+}
+
+func (a *app) state() state {
+	var s state
+	a.must("state", nil, &s)
+	return s
+}
+
+func (a *app) messages(chat string) []message {
+	var m []message
+	a.must("messages", map[string]any{"chatId": chat}, &m)
+	return m
+}
+
+func (a *app) dm(name string) string {
+	for _, b := range a.state().State.Bots {
+		if b.Name == name {
+			return "dm-" + b.ID
+		}
+	}
+	a.t.Fatal("没有 " + name)
+	return ""
+}
+
+func (a *app) wait(what string, ok func() bool) {
+	a.t.Helper()
+	for end := time.Now().Add(90 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	s := a.state()
+	var logs []string
+	for _, c := range s.State.Chats {
+		for _, m := range a.messages(c.ID) {
+			logs = append(logs, c.Name+" | "+m.Sender+" "+m.Kind+" "+m.Text)
+			if m.Card != nil {
+				logs = append(logs, "    卡片 "+m.Card.Title+" "+m.Card.Detail)
+			}
+			if m.RunID != "" {
+				var l []string
+				_ = a.call("logs", map[string]any{"id": m.RunID}, &l)
+				logs = append(logs, "    过程 "+strings.Join(l, "\n    "))
+			}
+		}
+	}
+	b, _ := json.MarshalIndent(s.State.Tasks, "", " ")
+	a.t.Fatalf("等不到：%s\n%s\n%s", what, b, strings.Join(logs, "\n"))
+}
+
+func (a *app) idle() {
+	a.t.Helper()
+	a.wait("干完", func() bool {
+		for _, r := range a.state().State.Runs {
+			if r.Status == "queued" || r.Status == "running" {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// lastReply 是会话里最后一条 bot 回复。
+func (a *app) lastReply(chat string) string {
+	m := a.messages(chat)
+	for i := len(m) - 1; i >= 0; i-- {
+		if m[i].Kind == "text" && m[i].Sender != "user" {
+			return m[i].Text
+		}
+	}
+	return ""
+}
+
+func setup(t *testing.T) (*app, *fakellm.Server, string) {
+	which := os.Getenv("KKBOTS_E2E")
+	if which == "" {
+		t.Skip("设 KKBOTS_E2E=claude 或 dsh 才跑")
+	}
+	fake, err := fakellm.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 放在用户缓存目录里，不放 /tmp：有些沙箱默认允许写 /tmp。
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(cache, 0o700)
+	root, err := os.MkdirTemp(cache, "kkbots-e2e-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	home := filepath.Join(root, "home")
+	a := &app{t: t, root: root, data: filepath.Join(root, "data"), work: filepath.Join(root, "work"), client: &http.Client{Transport: &http.Transport{}}}
+	_ = os.MkdirAll(home, 0o700)
+	build := exec.Command("go", "build", "-o", filepath.Join(root, "kkbots"), "github.com/kirin233x/kkbots")
+	build.Stderr = os.Stderr
+	if err := build.Run(); err != nil {
+		t.Fatal(err)
+	}
+	a.env = []string{
+		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "LANG=C.UTF-8", "NO_PROXY=127.0.0.1,localhost",
+		"KKBOTS_DATA=" + a.data, "KKBOTS_WORKDIR=" + a.work, "KKBOTS_WEB_TOKEN=e2e-token",
+		"ANTHROPIC_BASE_URL=" + fake.URL, "ANTHROPIC_API_KEY=fake-key", "IS_SANDBOX=1",
+		"DSH_HOME=" + filepath.Join(home, ".dsh"), "DEEPSEEK_API_KEY=fake-key", "DEEPSEEK_BASE_URL=" + fake.URL,
+		"DSH_TELEMETRY_OTLP_URL=http://127.0.0.1:9",
+	}
+	a.start()
+	t.Cleanup(a.stop)
+	if which == "dsh" {
+		// 把自带的三个 bot 换到 dsh 后端。
+		var s state
+		a.must("state", nil, &s)
+		if p := os.Getenv("DSH"); p != "" {
+			a.must("saveSettings", map[string]any{"settings": map[string]any{"chainLimit": 8, "concurrency": 3, "timeoutMinutes": 30, "permissionMode": "all", "dshPath": p, "userName": "我"}}, nil)
+		}
+		for _, b := range s.State.Bots {
+			a.must("updateBot", map[string]any{"id": b.ID, "bot": map[string]any{"name": b.Name, "color": b.Color, "intro": b.Intro, "backend": "dsh", "workdir": b.Workdir}}, nil)
+		}
+	}
+	return a, fake, which
+}
+
+// cmd 让假模型发一次 shell 调用。
+func cmd(s string) string { return "<CMD>" + s + "</CMD>" }
+
+func TestEndToEnd(t *testing.T) {
+	a, fake, which := setup(t)
+	dev := a.dm("开发")
+	send := func(chat, text string) {
+		t.Helper()
+		a.must("send", map[string]any{"chatId": chat, "text": text}, nil)
+	}
+
+	// 应用命令：不走 MCP，bot 在 shell 里调 kkbots。
+	send(dev, "记一下 "+cmd(`"$KKBOTS_BIN" tool remember '{"text":"端到端记忆"}'`))
+	a.wait("回复", func() bool { return a.lastReply(dev) != "" })
+	a.idle()
+	var files struct{ Memory string }
+	a.must("botFiles", map[string]any{"id": strings.TrimPrefix(dev, "dm-")}, &files)
+	if !strings.Contains(files.Memory, "端到端记忆") {
+		t.Fatalf("没记住: %q\n%s", files.Memory, a.lastReply(dev))
+	}
+	if n := len(a.state().State.Tasks); n != 0 {
+		t.Fatal("记忆不算改动，不该建任务")
+	}
+
+	// 改了文件：自动建任务，待验收。续着上一个会话。
+	mark := fake.Mark()
+	send(dev, "写个文件 "+cmd("echo hi > out.txt"))
+	a.wait("待验收", func() bool {
+		s := a.state().State
+		return len(s.Tasks) == 1 && s.Tasks[0].Status == "review"
+	})
+	if _, err := os.Stat(filepath.Join(a.work, "out.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fake.Since(mark), "记一下") {
+		t.Fatal("第二句话没有接着原来的会话")
+	}
+	a.must("approveTask", map[string]any{"id": a.state().State.Tasks[0].ID}, nil)
+
+	// 危险操作：先拒绝，再允许。
+	outside := filepath.Join(a.root, "keep.txt")
+	_ = os.WriteFile(outside, []byte("x"), 0o600)
+	card := func() string {
+		for _, c := range a.state().State.Cards {
+			if c.Kind == "permission" {
+				return c.ID
+			}
+		}
+		return ""
+	}
+	send(dev, "删掉 "+cmd("rm "+outside))
+	a.wait("授权卡片", func() bool { return card() != "" })
+	a.must("answer", map[string]any{"id": card(), "yes": false, "text": "先留着"}, nil)
+	a.idle()
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatal("拒绝了还是删了")
+	}
+	if which == "claude" && !strings.Contains(a.lastReply(dev), "先留着") {
+		t.Fatal("附言没有带给模型: " + a.lastReply(dev))
+	}
+	send(dev, "再删 "+cmd("rm "+outside))
+	a.wait("授权卡片", func() bool { return card() != "" })
+	a.must("answer", map[string]any{"id": card(), "yes": true}, nil)
+	a.wait("删掉", func() bool { _, err := os.Stat(outside); return os.IsNotExist(err) })
+	a.idle()
+
+	// 别的 bot 的记忆不能读。
+	send(a.dm("助理"), "偷看 "+cmd("cat "+filepath.Join(a.data, "bots", strings.TrimPrefix(dev, "dm-"), "MEMORY.md")))
+	a.wait("回复", func() bool { return a.lastReply(a.dm("助理")) != "" })
+	a.idle()
+	if strings.Contains(a.lastReply(a.dm("助理")), "端到端记忆") {
+		t.Fatal("读到了别人的记忆")
+	}
+
+	// 停止：正在跑的命令也要停掉。
+	send(dev, "慢慢来 "+cmd("sleep 8; echo late > late.txt"))
+	a.wait("开始跑", func() bool {
+		for _, r := range a.state().State.Runs {
+			if r.Status == "running" {
+				return true
+			}
+		}
+		return false
+	})
+	time.Sleep(3 * time.Second)
+	a.must("stop", map[string]any{"chatId": dev}, nil)
+	a.idle()
+	time.Sleep(9 * time.Second)
+	if _, err := os.Stat(filepath.Join(a.work, "late.txt")); err == nil {
+		t.Fatal("停止后命令还在跑")
+	}
+
+	// 群里派活：主管用命令建任务，开发在后台做完。
+	var group string
+	for _, c := range a.state().State.Chats {
+		if c.Kind == "group" {
+			group = c.ID
+		}
+	}
+	send(group, "派个活 "+cmd(`"$KKBOTS_BIN" tool create_task '{"title":"端到端任务","assignee":"开发"}'`))
+	a.wait("任务做完", func() bool {
+		for _, task := range a.state().State.Tasks {
+			if task.Title == "端到端任务" {
+				return task.Status == "done" && task.Result != ""
+			}
+		}
+		return false
+	})
+	a.idle()
+
+	// 中途退出应用，重开后接着原会话做，只做一次。
+	a.must("createTask", map[string]any{"chatId": group, "title": "跨重启", "detail": cmd("sleep 6; echo once >> once.txt"), "assignee": strings.TrimPrefix(dev, "dm-")}, nil)
+	a.wait("开始跑", func() bool {
+		for _, r := range a.state().State.Runs {
+			if r.Status == "running" {
+				return true
+			}
+		}
+		return false
+	})
+	time.Sleep(3 * time.Second)
+	a.stop()
+	time.Sleep(7 * time.Second)
+	if _, err := os.Stat(filepath.Join(a.work, "once.txt")); err == nil {
+		t.Fatal("应用退出后命令还在跑")
+	}
+	mark = fake.Mark()
+	a.start()
+	a.wait("接着做完", func() bool {
+		for _, task := range a.state().State.Tasks {
+			if task.Title == "跨重启" {
+				return task.Status == "review" || task.Status == "done"
+			}
+		}
+		return false
+	})
+	a.idle()
+	if req := fake.Since(mark); !strings.Contains(req, "先检查现状") {
+		t.Fatal("重启后没有告诉 bot 接着做")
+	}
+}

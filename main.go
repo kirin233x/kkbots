@@ -64,7 +64,7 @@ func tool(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("用法: kkbots tool <命令> [JSON]")
 	}
-	url, token := os.Getenv("KKBOTS_URL"), os.Getenv("KKBOTS_TOKEN")
+	url, token := os.Getenv("KKBOTS_URL"), os.Getenv("KKBOTS_TICKET")
 	if url == "" || token == "" {
 		return fmt.Errorf("这个命令只能在 bot 的任务里用")
 	}

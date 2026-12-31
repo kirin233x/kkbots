@@ -54,7 +54,7 @@ type harness struct {
 type runner struct{ h *harness }
 
 func (r runner) Run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
-	token := env(req.Env, "KKBOTS_TOKEN")
+	token := env(req.Env, "KKBOTS_TICKET")
 	c := call{bot: nameRe.FindStringSubmatch(req.SystemPrompt)[1], req: req, obs: obs, ctx: ctx,
 		tool: func(name string, args any) (string, error) {
 			b, _ := json.Marshal(args)

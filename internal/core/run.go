@@ -245,7 +245,8 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 		SessionID: sessionID, Model: bot.Model, Workdir: bot.Workdir,
 		Auto: c.settings.PermissionMode == "auto",
 		Env: append(slices.Clone(c.opt.BaseEnv),
-			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TOKEN="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
+			// 变量名不能带 TOKEN、KEY 之类的字样，有的后端会把它们从子进程里去掉。
+			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TICKET="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
 	}
 	req.Binary = c.binary(bot.Backend)
 	c.wg.Add(1)
