@@ -133,6 +133,9 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 		case model.Text:
 			text = m.Text
 		case model.Notice:
+			if m.Sender != model.SystemID { // bot 的记忆提示，不进任何人的上下文
+				continue
+			}
 			text = "（" + m.Text + "）"
 		case model.Question:
 			if m.Card != nil {

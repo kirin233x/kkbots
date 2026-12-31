@@ -186,7 +186,9 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		if err := appendLine(memory, text); err != nil {
 			return "", err
 		}
-		c.notice(b, chat.ID, fmt.Sprintf("%s 记住了：%s", bot.Name, clip(text, 80)))
+		// 记的内容只给用户和它自己看，发送者记成它，别的 bot 组上下文时跳过。
+		m := c.message(chat.ID, bot.ID, model.Notice, fmt.Sprintf("%s 记住了：%s", bot.Name, clip(text, 80)))
+		b.add = append(b.add, m)
 		return "记住了", nil
 
 	case "forget":

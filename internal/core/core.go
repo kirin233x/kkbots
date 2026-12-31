@@ -417,7 +417,7 @@ func (c *Core) preview(m *model.Message) string {
 	if r := []rune(text); len(r) > 60 {
 		text = string(r[:60]) + "…"
 	}
-	if m.Sender == model.UserID || m.Sender == model.SystemID {
+	if m.Sender == model.UserID || m.Sender == model.SystemID || m.Kind == model.Notice {
 		return text
 	}
 	return c.botName(m.Sender) + "：" + text

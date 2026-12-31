@@ -100,7 +100,9 @@ func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Obse
 	if err != nil {
 		return backend.Result{}, fmt.Errorf("找不到 Claude Code（%s）。请先安装，或在设置里填它的完整路径", bin)
 	}
-	p, err := proc.Start(req.Workdir, req.Env, path, b.args(req, path)...)
+	// Claude Code 自带的自动记忆按工作目录存，几个 bot 共用目录就会看到彼此记的东西，关掉。
+	env := append(slices.Clone(req.Env), "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+	p, err := proc.Start(req.Workdir, env, path, b.args(req, path)...)
 	if err != nil {
 		return backend.Result{}, fmt.Errorf("启动 Claude Code 失败: %w", err)
 	}

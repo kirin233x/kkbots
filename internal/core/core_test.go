@@ -536,6 +536,12 @@ func TestMemoryAndCommon(t *testing.T) {
 	}
 	h.send("@助理 你好")
 	h.idle()
+	h.f.mu.Lock()
+	seen := h.f.calls[len(h.f.calls)-1].req.Prompt
+	h.f.mu.Unlock()
+	if strings.Contains(seen, "/srv/app") {
+		t.Fatal("记忆通过群通知漏给了别人:", seen)
+	}
 	dev, _ := h.c.BotFiles(h.bot("开发").ID)
 	other, _ := h.c.BotFiles(h.bot("助理").ID)
 	if !strings.Contains(dev.Memory, "/srv/app") || other.Memory != "" {

@@ -311,6 +311,11 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal("读到了别人的记忆")
 	}
 
+	// 后端自带的记忆按工作目录存，几个 bot 共用目录就串了，必须是关着的。
+	if strings.Contains(fake.Since(0), "/.claude/projects/") {
+		t.Fatal("后端自带的自动记忆没关")
+	}
+
 	// 停止：正在跑的命令也要停掉。
 	send(dev, "慢慢来 "+cmd("sleep 8; echo late > late.txt"))
 	a.wait("开始跑", func() bool {
