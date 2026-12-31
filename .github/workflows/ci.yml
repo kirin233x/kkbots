@@ -40,6 +40,18 @@ jobs:
           screencapture -x shots/screen.png || true
           pgrep -x kkbots
           test -f "$RUNNER_TEMP/data/kkbots.db"
+      - name: 在窗口里发一条消息（粘贴加回车）
+        run: |
+          export LANG=en_US.UTF-8
+          printf '分工做一个功能' | pbcopy
+          osascript -e 'tell application "System Events" to set frontmost of process "kkbots" to true' -e 'delay 1' \
+            -e 'tell application "System Events" to keystroke "v" using command down' -e 'delay 1' \
+            -e 'tell application "System Events" to key code 36'
+          sleep 25
+          screencapture -x shots/after-send.png || true
+          tasks=$(sqlite3 "$RUNNER_TEMP/data/kkbots.db" "select count(*) from obj where kind='task'")
+          echo "任务数 $tasks"
+          test "$tasks" -ge 2
       - if: always()
         run: cat shots/app.log || true
       - run: ditto -c -k --keepParent build/out/kkbots.app kkbots-mac.zip
