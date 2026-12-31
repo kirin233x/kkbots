@@ -18,7 +18,7 @@ scripts/build-mac.sh
 cp -R build/out/kkbots.app /Applications/
 ```
 
-也可以从 GitHub Actions 的运行记录里下载打好的 `kkbots-mac-arm64`。下载的包没有经过苹果公证，打开前要去掉隔离标记：
+也可以从 GitHub Actions 的运行记录里下载打好的 `kkbots-mac-arm64`（Apple 芯片用；下载的 zip 里还有一层 zip，解两次）。下载的包没有经过苹果公证，打开前要去掉隔离标记：
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/kkbots.app
@@ -42,7 +42,7 @@ go run . serve
 - **停止**：输入框右边的停止按钮，或 `⌘.`。
 - **快捷键**：`⌘K` 查找会话，`⌘1`–`⌘9` 切换，`⌘,` 设置。
 
-关掉窗口后应用留在菜单栏继续干活。退出应用时正在做的事会停下，下次打开接着做。合盖后电脑睡眠，任务也会停。
+关掉窗口（`⌘W` 或红色按钮）后应用留在菜单栏继续干活。退出应用时正在做的事会停下，下次打开接着做。合盖后电脑睡眠，任务也会停。
 
 数据在 `~/Library/Application Support/kkbots`。删掉的 bot 文件夹挪到里面的 `trash`。
 
