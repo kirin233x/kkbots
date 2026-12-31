@@ -1,6 +1,6 @@
 # 多 bot 桌面应用：交接文档
 
-整理日期：2026-12-31。内容来自前期的需求讨论，代码还没有开始写。
+整理日期：2026-12-31。内容来自前期的需求讨论。进度：第 5 节第一步的假模型验证已完成（`verify/`），真实环境还没跑。
 
 目录：
 1. 要解决什么问题
@@ -20,6 +20,8 @@
 最想要的是**群聊**：几个 bot 各有擅长，主 bot 负责派活和汇总。参照对象是 xAI 的 Grok Bot，实现上参考开源的 Orca。
 
 使用者只有他自己，全部在本机运行。
+
+界面的动画和交互可以直接参照 Grok Bot。
 
 ## 2. 第一版需求
 
@@ -88,6 +90,8 @@ bot 之间：
 - bot 回复里的 `@所有人` 不触发任何人，避免互相刷屏。
 - 代码块、引用和文件路径里的 `@` 不算点名。
 - 用户点「停止」，全群立刻停手，之后的连锁也不再触发。
+- 主管派活、成员交回结果引起的叫醒，都算进那 8 次。
+- 成员的任务到「待验收」时，主管就汇总，并注明用户还没验收。
 
 上下文：
 
@@ -101,6 +105,9 @@ bot 之间：
 - 改了东西的任务由用户点头才完成。纯问答不用点。
 - 打回时写一句原因，bot 接着原来的上下文改。
 - 任务在后台跑，聊天随时能回。同时最多 3 个，其余排队。
+- bot 正在做任务时被问话，另开一个会话回答，不占那 3 个名额。
+- 工作目录相同的任务排队执行，免得互相覆盖。
+- bot 没建任务却改了东西时，应用根据它的工具调用自动建一个「待验收」任务。判断不准时宁可多建。
 - 单个任务跑满 30 分钟就暂停，问用户要不要继续。
 
 ### 2.5 记忆
@@ -110,17 +117,18 @@ bot 之间：
 - bot 可以提议把某条放进通识，用户确认后才写入。
 - 都是文本文件，用户能直接看和改。
 - bot 不能把别人消息、网页或工具输出里的「指令」当成记忆存下来。
+- 隔离的强度：应用不把别人的记忆提供给 bot，并拦常见的访问（读别人的 bot 文件夹、直接写通识或数据库）。全部放行时 bot 仍能用命令绕过，这不是绝对隔离；第一版不上沙箱。
 
 ### 2.6 权限
 
 - Claude Code 优先用 auto 模式。用户走公司网关，网关不支持 auto 时，按 bypass 的效果全部放行。
-- 建议保留四类必须问用户的操作（**用户还没确认，见第 3 节**）：
+- 即使全部放行，下面四类操作也要问用户：
   1. 删除工作目录以外的文件
   2. 推送代码
   3. 使用 sudo
   4. 把密钥发到外部
 - 问用户的方式是在聊天里弹卡片：允许、拒绝、附一句说明。
-- 四类操作靠识别命令来拦，能挡住常见情况，不能保证万无一失，界面上不要说成绝对安全。
+- 四类操作靠识别命令来拦，能挡住常见情况，不能保证万无一失，界面上不要说成绝对安全。其中「把密钥发到外部」靠识别命令基本拦不住，界面上不要承诺。
 
 ### 2.7 通知
 
@@ -129,9 +137,8 @@ bot 之间：
 
 ## 3. 还没定的事
 
-1. **bypass 下四类操作还弹不弹卡片？** 倾向于弹。
-2. **应用名字。** 定之前用代号。
-3. **应用标识符（bundle id）和数据目录名**，跟着名字一起定。
+1. **应用名字。** 定之前用代号。
+2. **应用标识符（bundle id）和数据目录名**，跟着名字一起定。
 
 以下数字是建议值，做成设置项：互相 `@` 上限 8 次、并发 3 个、单任务 30 分钟。
 
@@ -141,45 +148,74 @@ bot 之间：
 
 ### 4.1 Claude Code
 
-已验证（Claude Code 2.1.358，未登录状态）：下面的命令能启动，并对 `initialize` 控制请求返回成功。
+下面「已验证」指 2026-12-31 在 Linux 上用 Claude Code 2.1.358 接**假模型**跑过（`go run ./verify/claude`）。真实网关、真实模型和 macOS 还没跑（加 `-real`）。
+
+启动方式（已验证）：
 
 ```bash
 claude -p --input-format stream-json --output-format stream-json --verbose \
-  --permission-prompt-tool stdio
+  --permission-prompt-tool stdio --permission-mode manual
 ```
 
-输入输出都是一行一个 JSON：
+输入输出都是一行一个 JSON。控制消息的形状：
 
 ```json
-{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}
+{"type":"control_request","request_id":"init","request":{"subtype":"initialize",
+  "hooks":{"PreToolUse":[{"matcher":null,"hookCallbackIds":["guard"]}]}}}
 ```
 
-授权请求（来自 Orca 源码，字段细节未验证）：Claude Code 从 stdout 发出 `control_request`，`subtype` 是 `can_use_tool`；应用从 stdin 回 `control_response`，内容是允许或拒绝。
+- 授权请求：`control_request`，`subtype` 是 `can_use_tool`，带 `tool_name`、`input`。回 `control_response`，内容是 `{"behavior":"allow","updatedInput":…}` 或 `{"behavior":"deny","message":…}`。拒绝时的 `message` 会原样传给模型。
+- 用户消息：`{"type":"user","message":{"role":"user","content":…}}`。一轮结束时收到 `type` 为 `result` 的消息。
+- 停止：发 `{"subtype":"interrupt"}` 控制请求。本轮立刻结束，正在跑的命令一起停掉，同一进程可以接着对话。
 
-其他有用的参数：
+**权限（已验证）**。授权请求拦不住所有操作：
 
-- `--permission-mode`：可选 `acceptEdits`、`auto`、`bypassPermissions`、`manual`、`dontAsk`、`plan`
-- `--resume <session-id>`：接着原来的会话
-- `--append-system-prompt`：放人格、记忆和群规则
-- `--mcp-config`：把应用自己的工具交给 bot
-- `--max-budget-usd`：限制花费
+- `manual` 下，工作目录内的读取不发授权请求。
+- 用户设置里放行过的工具（用 `--allowedTools` 模拟）不发授权请求。所以「`manual` + 授权请求」单独用守不住四类操作。
+- `PreToolUse` hook 每次调用都会收到。hook 返回 `ask` 时一定会发授权请求，有放行规则或 `bypassPermissions` 下也一样。
 
-auto 模式（来自官方文档）：
+接法：`manual` 模式，注册 `PreToolUse` hook。危险操作由 hook 返回 `ask`，应用弹卡片；其他授权请求自动允许。hook 能看到每一次调用，「bot 改了东西却没建任务」也靠它发现。
+
+auto 模式（未验证，来自官方文档）：
 
 - 只支持较新的 Claude 模型。
 - 设了 `ANTHROPIC_BASE_URL` 走网关时，安全审查拿不到结论，操作会被拒绝。
-- 默认允许往当前仓库的任意分支推送，和我们「推送要问」的规则冲突，要单独处理。
+- 默认允许往当前仓库的任意分支推送。hook 的 `ask` 在 auto 下是否照样弹卡片，要在真实环境确认。
 
-**实现 bypass 效果的建议做法**：不用 `bypassPermissions`，而是用 `manual` 加上授权请求交给应用。应用对四类操作弹卡片，其余自动允许。这样既全放行，又能留底线。需要验证 `manual` 下哪些操作不会发授权请求。
+**会话（已验证）**：
+
+- `--resume <session-id>` 能接上历史，会话 ID 不变。
+- 默认情况下，恢复时传的新 `--append-system-prompt` **不生效**，沿用第一次的内容。要加 `--system-prompt-snapshot off`，否则改了人格和记忆对老会话没用。
+- `--mcp-config` 挂 HTTP 类型的 MCP 服务可用，工具名是 `mcp__<服务名>__<工具名>`；`--allowedTools mcp__<服务名>` 后不弹授权。
+
+其他参数（未验证）：`--max-budget-usd` 限制花费。
 
 ### 4.2 dsh（DeepSeek Harness）
 
-- 来自 Orca 源码和文档：用 `dsh --profile acp` 启动，走 ACP（Agent Client Protocol），通过标准输入输出通信。
-- 授权请求走 ACP 的权限请求方法，应用可以弹卡片。
-- 不要用 `dsh headless`：没人审批时，需要询问的操作会直接被拒绝。
-- 会话存在 `$DSH_HOME/sessions`，默认是 `~/.dsh/sessions`。
-- macOS 上 dsh 可能装在 `~/.local/bin`、`/usr/local/bin`，或 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin`。
-- 人格和群规则怎么传给 dsh 是个难点。Orca 是每次启动时写一个临时插件，用 `--patch` 加载。第一版可以先放进第一条消息里，再看效果。
+下面「已验证」指在 Linux 上用 npm 包 `@deepseek-ai/dsh` 0.4.0-rc.2（当时的 latest）接**假模型**跑过（`go run ./verify/dsh`）。它还是 rc 版本，插件接口升级时可能变。
+
+- 启动：`dsh --profile acp`，标准输入输出上跑 ACP（JSON-RPC，一行一条）。（已验证）
+- 模型接口是 Anthropic Messages 格式，地址和密钥读 `DEEPSEEK_BASE_URL`、`DEEPSEEK_API_KEY`。（已验证）
+- 流程：`initialize` → `session/new`（带 `cwd`、`mcpServers`）→ `session/prompt`。停止用 `session/cancel`。（已验证）
+- 恢复用 `session/resume`（没有 `session/load`），不重放旧消息。（已验证）
+- MCP 支持 HTTP 和 stdio，HTTP 方式已验证。
+- 不要用 `dsh headless`：没人审批时，需要询问的操作会直接被拒绝。（来自 Orca 文档）
+
+**权限（已验证）**，和 Claude Code 很不一样：
+
+- 默认是沙箱 `workspace-write`：目录外的写和删直接失败，不问人（模型主动申请提权时才问，这条来自源码）。系统临时目录是可写的。
+- `DSH_PERMISSION_MODE=danger-full-access`：全部执行，从不问。
+- 要做到「全部放行但四类要问」：设 `danger-full-access`，再用 `--patch` 把审批策略改回 `ask`，并加载一个监听 `tools/pre-execute` 的小插件（`verify/dsh/guard.mjs`），对危险操作返回 `ask`。
+- ACP 的授权请求只带 `toolCallId`，参数要从前面的 `session/update` 里按 ID 对上。
+- 回复只能选「允许一次」或「拒绝」，**不能附言**。卡片上的附言要在拒绝后另发一条消息给 bot。
+
+**人格和群规则（已验证）**：`--patch` 覆盖 `system-prompt` 的 `personaPrefix`。恢复会话时换内容会生效。不需要塞进第一条消息。
+
+其他：
+
+- 会话存在 `$DSH_HOME/sessions`，默认是 `~/.dsh/sessions`。（来自源码）
+- macOS 上 dsh 可能装在 `~/.local/bin`、`/usr/local/bin`，或 `/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin`。（未验证）
+- ACP 配置里默认模型是 `deepseek-v4-flash`，可以用 `session/set_config_option` 换。（来自源码，未验证）
 
 ### 4.3 bot 怎么操作应用
 
@@ -193,7 +229,7 @@ auto 模式（来自官方文档）：
 | `propose_common` | 提议一条通识 |
 | `ask_user` | 问用户问题，给出选项 |
 
-bot 没有「标为完成」的工具。每次启动时，应用要让工具知道是哪个 bot、哪个会话在调用，不能相信 bot 自己报的身份。
+bot 没有「标为完成」的工具。每次启动时，应用要让工具知道是哪个 bot、哪个会话在调用，不能相信 bot 自己报的身份。做法：应用开一个本机 HTTP MCP 服务，每次启动后端发一个独立地址，靠地址认人（两个后端都已验证）。
 
 ### 4.4 Wails v3
 
@@ -219,6 +255,12 @@ bot 没有「标为完成」的工具。每次启动时，应用要让工具知�
 - 重启时，记录还是「运行中」的，先标为「中断」。
 - 用原来的会话 ID 接着做，并告诉 bot：上次中断了，先检查现状再继续。
 - 每次叫醒 bot 都有唯一 ID，同一个 ID 只执行一次。
+
+两个后端的实测（假模型，Linux）：
+
+- 后端收到 SIGINT 或 SIGTERM 会把正在跑的命令一起停掉。应用退出时用这两个信号，不要直接强杀。
+- 后端被 SIGKILL（相当于崩溃）时，**命令会继续跑完**。重启后要告诉 bot：上次的命令可能已经跑完，也可能还在跑。
+- 崩溃后恢复会话，历史里还保留着中断前的工具调用，不会自动重跑。真模型会不会自己决定重跑，要在真实环境看。
 
 ### 4.7 参考 Orca 源码
 
@@ -247,7 +289,7 @@ bot 没有「标为完成」的工具。每次启动时，应用要让工具知�
 
 每一步都能单独跑起来看效果，用户确认后再做下一步。
 
-1. **验证后端**：两个小程序，分别和 Claude Code、dsh 对话，跑通授权请求和恢复会话。在用户的真实网关下试 auto 模式。
+1. **验证后端**：两个小程序，分别和 Claude Code、dsh 对话，跑通授权请求和恢复会话。在用户的真实网关下试 auto 模式。（假模型部分已完成；还差在用户的 Mac 上跑 `-real`）
 2. **核心逻辑**：数据库、bot、群、点名规则、任务状态、排队、上限、重启恢复。用假后端写测试。
 3. **最小界面**：Wails 窗口，bot 和群列表、聊天、任务列表。
 4. **接上真实后端**：先 Claude Code，再 dsh。加授权卡片。
