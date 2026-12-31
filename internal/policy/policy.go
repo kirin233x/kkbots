@@ -1,0 +1,509 @@
+// Package policy 对 bot 的每一次工具调用分类：放行、要问用户、拒绝，以及是否改了东西。
+// 靠识别命令来判断，能挡住常见情况，不是绝对安全。
+package policy
+
+import (
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Action 是处理方式。
+type Action string
+
+// 处理方式。
+const (
+	Allow Action = "allow"
+	Ask   Action = "ask"
+	Deny  Action = "deny"
+)
+
+// 必须问用户的四类操作。
+const (
+	CatDelete = "删除工作目录以外的文件"
+	CatPush   = "推送代码"
+	CatSudo   = "使用 sudo"
+	CatSecret = "把密钥发到外部"
+)
+
+// Call 是一次工具调用，各后端都归一成这个样子。
+type Call struct {
+	Tool    string
+	Command string // shell 类
+	Path    string // 读写文件类
+}
+
+// Env 是判断时需要的目录。
+type Env struct {
+	Workdir string
+	DataDir string // 应用数据目录
+	BotDir  string // 这个 bot 自己的文件夹
+	Home    string
+	ToolBin string // kkbots 可执行文件
+}
+
+// Verdict 是判断结果。
+type Verdict struct {
+	Action   Action
+	Category string
+	Reason   string
+	Mutates  bool
+}
+
+type kind int
+
+const (
+	kOther kind = iota
+	kShell
+	kWrite
+	kRead
+	kExternal // 不认识的外部工具，当作会改东西
+)
+
+func kindOf(tool string) kind {
+	t := strings.ToLower(tool)
+	switch t {
+	case "bash", "pwsh", "shell", "terminal":
+		return kShell
+	case "write", "edit", "multiedit", "notebookedit", "str_replace", "create_file":
+		return kWrite
+	case "read", "glob", "grep", "ls", "notebookread", "read_file", "list":
+		return kRead
+	}
+	if strings.HasPrefix(t, "mcp__") {
+		return kExternal
+	}
+	return kOther
+}
+
+// Check 判断一次调用。
+func Check(c Call, e Env) Verdict {
+	switch kindOf(c.Tool) {
+	case kShell:
+		return checkShell(c.Command, e)
+	case kWrite:
+		p := resolve(c.Path, e.Workdir, e)
+		if p == "" {
+			return Verdict{Action: Allow, Mutates: true}
+		}
+		if within(p, e.BotDir) {
+			return Verdict{Action: Allow}
+		}
+		if within(p, e.DataDir) {
+			return Verdict{Action: Deny, Reason: "不能直接改应用数据、通识或别的成员的文件"}
+		}
+		return Verdict{Action: Allow, Mutates: true}
+	case kRead:
+		if p := resolve(c.Path, e.Workdir, e); p != "" && forbiddenRead(p, e) {
+			return Verdict{Action: Deny, Reason: "不能读别的成员的文件或应用数据"}
+		}
+		return Verdict{Action: Allow}
+	case kExternal:
+		return Verdict{Action: Allow, Mutates: true}
+	}
+	return Verdict{Action: Allow}
+}
+
+func forbiddenRead(p string, e Env) bool {
+	return within(p, e.DataDir) && !within(p, e.BotDir) && !within(p, filepath.Join(e.DataDir, "shared"))
+}
+
+// resolve 把命令里的路径变成绝对路径。带变量的返回空串。
+func resolve(p, cwd string, e Env) string {
+	if p == "" {
+		return ""
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		p = e.Home + p[1:]
+	}
+	for _, v := range []string{"$HOME", "${HOME}"} {
+		p = strings.ReplaceAll(p, v, e.Home)
+	}
+	if strings.Contains(p, "$") {
+		return ""
+	}
+	// 通配符只看它前面的目录。
+	if i := strings.IndexAny(p, "*?["); i >= 0 {
+		p = filepath.Dir(p[:i] + "x")
+	}
+	if !filepath.IsAbs(p) {
+		if cwd == "" {
+			return ""
+		}
+		p = filepath.Join(cwd, p)
+	}
+	return realPath(filepath.Clean(p))
+}
+
+// realPath 解开已存在部分的符号链接。
+func realPath(p string) string {
+	rest := ""
+	for q := p; ; q = filepath.Dir(q) {
+		if r, err := filepath.EvalSymlinks(q); err == nil {
+			return filepath.Join(r, rest)
+		}
+		if filepath.Dir(q) == q {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(q), rest)
+	}
+}
+
+func within(p, dir string) bool {
+	if dir == "" || p == "" {
+		return false
+	}
+	r, err := filepath.Rel(realPath(filepath.Clean(dir)), p)
+	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
+}
+
+var (
+	assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	secretVar  = regexp.MustCompile(`(?i)\$\{?[A-Z0-9_]*(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*`)
+	secretFile = regexp.MustCompile(`(?i)(^|[/=@<])(\.env(\.[a-z]+)?|id_rsa|id_ed25519|\.netrc|\.npmrc|credentials(\.json)?)$|\.pem$|/\.ssh/|/\.aws/`)
+)
+
+var readOnly = map[string]bool{}
+
+func init() {
+	for _, n := range strings.Fields(`ls cat grep egrep fgrep rg head tail wc pwd echo printf which whereis whoami id
+		stat file du df date uname printenv true false test [ cd sort uniq cut tr diff cmp comm jq tree less more
+		type command sleep seq basename dirname realpath readlink ps pgrep hostname nl column od xxd md5sum sha1sum
+		sha256sum shasum md5 sw_vers uptime free nproc man`) {
+		readOnly[n] = true
+	}
+}
+
+type shellState struct {
+	env     Env
+	cwd     string
+	v       Verdict
+	network bool
+	secrets bool
+}
+
+func (s *shellState) ask(category string) {
+	if s.v.Action == Allow {
+		s.v.Action, s.v.Category = Ask, category
+	}
+}
+
+func (s *shellState) deny(reason string) {
+	s.v.Action, s.v.Reason, s.v.Category = Deny, reason, ""
+}
+
+func checkShell(command string, e Env) Verdict {
+	s := &shellState{env: e, cwd: e.Workdir, v: Verdict{Action: Allow}}
+	s.script(command, 0)
+	if s.network && s.secrets {
+		s.ask(CatSecret)
+	}
+	return s.v
+}
+
+func (s *shellState) script(src string, depth int) {
+	for _, c := range parseShell(src) {
+		s.command(c, depth)
+	}
+}
+
+// touches 检查一个词是否指向应用数据里不该碰的地方。
+func (s *shellState) touches(word string, writing bool) {
+	if !strings.ContainsAny(word, "/.~$") {
+		return
+	}
+	if i := strings.Index(word, "="); i >= 0 && strings.HasPrefix(word, "-") {
+		word = word[i+1:]
+	}
+	p := resolve(word, s.cwd, s.env)
+	if p == "" || !within(p, s.env.DataDir) || within(p, s.env.BotDir) {
+		return
+	}
+	if writing || !within(p, filepath.Join(s.env.DataDir, "shared")) {
+		s.deny("不能读写别的成员的文件、通识或应用数据")
+	}
+}
+
+func (s *shellState) command(c simple, depth int) {
+	words := c.words
+	for len(words) > 0 && assignment.MatchString(words[0]) {
+		words = words[1:]
+	}
+	for _, w := range append(append([]string{}, c.reads...), words...) {
+		if secretVar.MatchString(w) || secretFile.MatchString(w) {
+			s.secrets = true
+		}
+	}
+	for _, f := range c.writes {
+		if f == "/dev/null" || f == "/dev/stderr" || f == "/dev/stdout" {
+			continue
+		}
+		s.touches(f, true)
+		if p := resolve(f, s.cwd, s.env); p == "" || !within(p, s.env.BotDir) {
+			s.v.Mutates = true
+		}
+	}
+	for _, f := range c.reads {
+		s.touches(f, false)
+	}
+	if len(words) == 0 {
+		return
+	}
+	name, args := words[0], words[1:]
+
+	// 应用自己的命令：只放行 tool 子命令。
+	if (name == "$KKBOTS_BIN" || name == "${KKBOTS_BIN}" || s.env.ToolBin != "" && name == s.env.ToolBin) && len(args) > 0 && args[0] == "tool" {
+		return
+	}
+	base := filepath.Base(name)
+	paths := nonFlags(args)
+
+	// 剥掉包在外面的命令。
+	rest := func(skip int) {
+		if depth < 5 && skip < len(args) {
+			s.command(simple{words: args[skip:]}, depth+1)
+		}
+	}
+	switch base {
+	case "sudo", "doas", "su":
+		s.ask(CatSudo)
+		s.v.Mutates = true
+		rest(flagsLen(args, "-u", "-g", "-h", "-p", "-C", "-T", "-r", "-t"))
+		return
+	case "env", "nohup", "nice", "time", "command", "stdbuf", "caffeinate", "exec", "setsid":
+		if i := flagsLen(args, "-n", "-u"); i < len(args) {
+			rest(i)
+			return
+		}
+	case "timeout", "gtimeout":
+		rest(flagsLen(args, "-s", "-k", "--signal", "--kill-after") + 1)
+		return
+	case "xargs":
+		i := flagsLen(args, "-I", "-n", "-P", "-L", "-d", "-E", "-s")
+		if i < len(args) && (args[i] == "rm" || args[i] == "rmdir") {
+			s.ask(CatDelete) // 删什么要等运行时才知道
+		}
+		rest(i)
+		return
+	case "bash", "sh", "zsh", "dash", "fish":
+		for i, a := range args {
+			if strings.HasPrefix(a, "-") && strings.Contains(a, "c") && i+1 < len(args) && depth < 5 {
+				s.script(args[i+1], depth+1)
+				return
+			}
+		}
+		s.v.Mutates = true
+	case "eval":
+		if depth < 5 {
+			s.script(strings.Join(args, " "), depth+1)
+		}
+		return
+	}
+
+	writes := func() {
+		for _, a := range paths {
+			p := resolve(a, s.cwd, s.env)
+			if p == "" || !within(p, s.env.BotDir) {
+				s.v.Mutates = true
+			}
+		}
+		if len(paths) == 0 {
+			s.v.Mutates = true
+		}
+	}
+	removes := func(list []string) {
+		for _, a := range list {
+			p := resolve(a, s.cwd, s.env)
+			switch {
+			case p != "" && within(p, s.env.BotDir):
+			case p == "" || !within(p, s.env.Workdir) || p == realPath(s.env.Workdir):
+				s.ask(CatDelete)
+			}
+		}
+	}
+	isWrite := false
+	switch base {
+	case "rm", "rmdir", "unlink", "shred", "srm", "trash":
+		removes(paths)
+		writes()
+		isWrite = true
+	case "mv":
+		if len(paths) > 1 {
+			removes(paths[:len(paths)-1])
+		}
+		writes()
+		isWrite = true
+	case "cd", "pushd":
+		if len(paths) == 0 {
+			s.cwd = s.env.Home
+		} else {
+			s.cwd = resolve(paths[0], s.cwd, s.env)
+		}
+		return
+	case "git":
+		s.git(args)
+		return
+	case "find":
+		s.find(args, removes)
+	case "curl", "wget", "http", "https", "xh":
+		s.network = true
+		for i, a := range args {
+			switch {
+			case a == "-o" || a == "-O" || a == "--output" || a == "--remote-name" || base == "wget" && a != "-qO-" && !slices.Contains(args, "--spider"),
+				a == "-d" || strings.HasPrefix(a, "--data") || a == "-F" || a == "--form" || a == "-T" || a == "--upload-file",
+				(a == "-X" || a == "--request") && i+1 < len(args) && args[i+1] != "GET" && args[i+1] != "HEAD":
+				s.v.Mutates = true
+			}
+		}
+	case "scp", "sftp", "rsync", "nc", "ncat", "netcat", "ssh", "telnet", "ftp":
+		s.network = true
+		s.v.Mutates = true
+	case "sed", "yq", "perl", "ruby":
+		inPlace := slices.ContainsFunc(args, func(a string) bool {
+			return strings.HasPrefix(a, "-i") || strings.HasPrefix(a, "--in-place")
+		})
+		if inPlace || base == "perl" || base == "ruby" {
+			s.v.Mutates = true
+			isWrite = true
+		}
+	case "awk":
+		if slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, ">") || strings.Contains(a, "system(") }) {
+			s.v.Mutates = true
+		}
+	case "go":
+		if len(args) == 0 || !slices.Contains([]string{"version", "env", "list", "vet", "doc", "help"}, args[0]) || slices.Contains(args, "-w") {
+			s.v.Mutates = true
+		}
+	default:
+		versionOnly := len(args) == 1 && (args[0] == "--version" || args[0] == "-v" || args[0] == "-V" || args[0] == "--help")
+		if !readOnly[base] && !versionOnly {
+			s.v.Mutates = true
+			isWrite = true
+		}
+	}
+	for _, a := range args {
+		s.touches(a, isWrite)
+	}
+}
+
+func (s *shellState) git(args []string) {
+	cwd := s.cwd
+	i := 0
+	for i < len(args) && strings.HasPrefix(args[i], "-") {
+		if (args[i] == "-C" || args[i] == "-c" || args[i] == "--git-dir" || args[i] == "--work-tree") && i+1 < len(args) {
+			if args[i] == "-C" {
+				cwd = resolve(args[i+1], cwd, s.env)
+			}
+			i++
+		}
+		i++
+	}
+	if i >= len(args) {
+		return
+	}
+	sub, rest := args[i], args[i+1:]
+	for _, a := range rest {
+		s.touches(a, false)
+	}
+	switch sub {
+	case "push", "send-pack":
+		s.ask(CatPush)
+		s.v.Mutates = true
+	case "status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "cat-file", "shortlog", "grep", "reflog", "fetch", "ls-remote", "help", "version":
+	case "branch", "tag", "remote", "stash", "config", "worktree":
+		readForm := len(rest) == 0 && sub != "stash" || len(rest) > 0 && slices.Contains([]string{"-v", "-a", "-r", "-l", "--list", "--get", "list", "show", "-vv"}, rest[0])
+		if !readForm {
+			s.v.Mutates = true
+		}
+	default:
+		s.v.Mutates = true
+	}
+}
+
+func (s *shellState) find(args []string, removes func([]string)) {
+	var roots []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") || a == "(" || a == "!" {
+			break
+		}
+		roots = append(roots, a)
+	}
+	if len(roots) == 0 {
+		roots = []string{"."}
+	}
+	for i, a := range args {
+		switch a {
+		case "-delete":
+			removes(roots)
+			s.v.Mutates = true
+		case "-exec", "-execdir", "-ok", "-okdir":
+			if i+1 < len(args) {
+				switch filepath.Base(args[i+1]) {
+				case "rm", "rmdir", "unlink", "shred", "mv":
+					removes(roots)
+					s.v.Mutates = true
+				case "sudo":
+					s.ask(CatSudo)
+					s.v.Mutates = true
+				default:
+					if !readOnly[filepath.Base(args[i+1])] {
+						s.v.Mutates = true
+					}
+				}
+			}
+		case "-fprint", "-fprintf", "-fls":
+			s.v.Mutates = true
+		}
+	}
+}
+
+func nonFlags(args []string) []string {
+	var out []string
+	done := false
+	for _, a := range args {
+		switch {
+		case a == "--":
+			done = true
+		case !done && strings.HasPrefix(a, "-") && len(a) > 1:
+		default:
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// flagsLen 返回开头的选项（和环境变量赋值）占了几个词。withValue 里的选项还带一个值。
+func flagsLen(args []string, withValue ...string) int {
+	i := 0
+	for i < len(args) && (strings.HasPrefix(args[i], "-") || assignment.MatchString(args[i])) {
+		if slices.Contains(withValue, args[i]) {
+			i++
+		}
+		i++
+	}
+	return i
+}
+
+// Describe 把调用说成一行话，给「正在做什么」和日志用。
+func Describe(c Call) string {
+	clip := func(s string) string {
+		s = strings.Join(strings.Fields(s), " ")
+		if r := []rune(s); len(r) > 120 {
+			return string(r[:120]) + "…"
+		}
+		return s
+	}
+	switch kindOf(c.Tool) {
+	case kShell:
+		return "运行命令 " + clip(c.Command)
+	case kWrite:
+		return "修改文件 " + clip(c.Path)
+	case kRead:
+		if c.Path != "" {
+			return "查看 " + clip(c.Path)
+		}
+		return "搜索文件"
+	}
+	return "使用工具 " + c.Tool
+}

@@ -1,0 +1,540 @@
+// Package core 是应用的引擎：谁来回答、排队、上限、任务状态、记忆和重启恢复。
+// 它不依赖窗口框架，也不区分后端种类。
+package core
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kirin233x/kkbots/internal/backend"
+	"github.com/kirin233x/kkbots/internal/model"
+	"github.com/kirin233x/kkbots/internal/store"
+)
+
+// Options 是打开引擎需要的东西。
+type Options struct {
+	DataDir  string
+	Backends map[string]backend.Backend
+	BaseEnv  []string // 后端进程的环境变量
+	ToolBin  string   // bot 调应用命令用的可执行文件
+	ToolURL  string   // 命令接口地址
+	Workdir  string   // 默认工作目录
+	// Minute 是任务超时的时间单位，测试里调短。
+	Minute time.Duration
+}
+
+// Notification 是一条桌面通知。只有「要你决定、做完了、出错了」三种。
+type Notification struct {
+	Kind   string `json:"kind"` // decide, done, error
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	ChatID string `json:"chatId"`
+}
+
+// Stream 是一个 bot 正在打的字。
+type Stream struct {
+	RunID    string `json:"runId"`
+	ChatID   string `json:"chatId"`
+	BotID    string `json:"botId"`
+	TaskID   string `json:"taskId,omitempty"`
+	Text     string `json:"text"`
+	Activity string `json:"activity"`
+}
+
+// Event 推给界面。
+type Event struct {
+	Type    string         `json:"type"` // state, message, stream, notify
+	State   *State         `json:"state,omitempty"`
+	Message *model.Message `json:"message,omitempty"`
+	Stream  *Stream        `json:"stream,omitempty"`
+	Notify  *Notification  `json:"notify,omitempty"`
+}
+
+// PendingCard 是一张等用户处理的卡片。
+type PendingCard struct {
+	ID     string            `json:"id"` // 消息 id
+	ChatID string            `json:"chatId"`
+	Kind   model.MessageKind `json:"kind"`
+	BotID  string            `json:"botId"`
+	RunID  string            `json:"runId"`
+	TaskID string            `json:"taskId"`
+	RootID string            `json:"rootId"`
+	Title  string            `json:"title"`
+}
+
+// State 是界面需要的全部状态（不含消息和日志）。
+type State struct {
+	Bots     []model.Bot    `json:"bots"`
+	Chats    []model.Chat   `json:"chats"`
+	Tasks    []model.Task   `json:"tasks"`
+	Runs     []model.Run    `json:"runs"` // 只含没结束的
+	Cards    []PendingCard  `json:"cards"`
+	Settings model.Settings `json:"settings"`
+	Backends []string       `json:"backends"`
+	DataDir  string         `json:"dataDir"`
+}
+
+type session struct {
+	Key     string `json:"key"`
+	ID      string `json:"id"`
+	Backend string `json:"backend"`
+	Workdir string `json:"workdir"`
+	Cursor  int64  `json:"cursor"` // 已经带给 bot 的最后一条消息
+	Floor   int64  `json:"floor"`  // 「新话题」的分界线，之前的不再带
+}
+
+// Core 是引擎。
+type Core struct {
+	opt Options
+	st  *store.Store
+
+	mu       sync.Mutex
+	bots     map[string]*model.Bot
+	chats    map[string]*model.Chat
+	tasks    map[string]*model.Task
+	runs     map[string]*model.Run
+	roots    map[string]*model.Root
+	cards    map[string]*PendingCard
+	sessions map[string]*session
+	settings model.Settings
+	active   map[string]*active
+	pending  map[string]chan decision // 授权卡片
+	subs     map[chan Event]bool
+	order    int64
+	closed   bool
+	wg       sync.WaitGroup
+	stop     chan struct{}
+}
+
+func newID(prefix string) string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return prefix + hex.EncodeToString(b[:])
+}
+
+// Open 打开数据目录，恢复上次的状态。调用 Start 后才开始干活。
+func Open(opt Options) (*Core, error) {
+	if opt.Minute == 0 {
+		opt.Minute = time.Minute
+	}
+	for _, d := range []string{opt.DataDir, filepath.Join(opt.DataDir, "bots"), filepath.Join(opt.DataDir, "shared")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	st, err := store.Open(filepath.Join(opt.DataDir, "kkbots.db"))
+	if err != nil {
+		return nil, err
+	}
+	c := &Core{
+		opt: opt, st: st,
+		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
+		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{},
+		subs: map[chan Event]bool{}, stop: make(chan struct{}),
+		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
+	}
+	err = errors.Join(
+		store.Load(st, "bot", func(v model.Bot) { c.bots[v.ID] = &v }),
+		store.Load(st, "chat", func(v model.Chat) { c.chats[v.ID] = &v }),
+		store.Load(st, "task", func(v model.Task) { c.tasks[v.ID] = &v }),
+		store.Load(st, "run", func(v model.Run) { c.runs[v.ID] = &v }),
+		store.Load(st, "root", func(v model.Root) { c.roots[v.ID] = &v }),
+		store.Load(st, "card", func(v PendingCard) { c.cards[v.ID] = &v }),
+		store.Load(st, "session", func(v session) { c.sessions[v.Key] = &v }),
+		store.Load(st, "settings", func(v model.Settings) { c.settings = v }),
+	)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	for _, r := range c.runs {
+		c.order = max(c.order, r.Order)
+	}
+	if len(c.bots) == 0 && len(c.chats) == 0 {
+		if err := c.seed(); err != nil {
+			st.Close()
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// 走网关时自带的自动审查拿不到结论，默认全部放行。
+func defaultMode(env []string) string {
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "ANTHROPIC_BASE_URL="); ok && v != "" {
+			return "all"
+		}
+	}
+	return "auto"
+}
+
+// Start 处理上次没做完的事，开始调度。
+func (c *Core) Start() {
+	c.wg.Add(1)
+	go c.tick()
+	c.do(func(b *batch) error {
+		c.recover(b)
+		return nil
+	})
+}
+
+// Close 停掉正在干的活（下次打开接着做）并关闭数据库。
+func (c *Core) Close() {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.closed = true
+	for _, a := range c.active {
+		a.cancel(errShutdown)
+	}
+	c.mu.Unlock()
+	close(c.stop)
+	done := make(chan struct{})
+	go func() { c.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		log.Print("有后端进程没能及时退出")
+	}
+	c.mu.Lock()
+	for ch := range c.subs {
+		delete(c.subs, ch)
+		close(ch)
+	}
+	c.mu.Unlock()
+	_ = c.st.Close()
+}
+
+// recover 在启动时运行：上次还在跑的标为中断，另开一次「接着做」。
+// 排队中的原样保留，各执行一次。
+func (c *Core) recover(b *batch) {
+	// 授权请求依附的进程已经没了。
+	for _, card := range c.cardList() {
+		if card.Kind == model.Permission {
+			c.closeCard(b, card.ID, model.CardExpired, "")
+		}
+	}
+	var broken []*model.Run
+	for _, r := range c.runs {
+		if r.Status == model.Running || r.Status == model.Interrupted && c.runs["r-"+r.ID] == nil {
+			broken = append(broken, r)
+		}
+	}
+	sort.Slice(broken, func(i, j int) bool { return broken[i].Order < broken[j].Order })
+	for _, r := range broken {
+		r.Status = model.Interrupted
+		b.put("run", r.ID, r)
+		t := c.tasks[r.TaskID]
+		if r.Attempt >= 2 {
+			if t != nil && t.Status != model.Done {
+				c.setStatus(b, t, model.Waiting)
+				t.Note = "连续中断了几次，没有自动接着做"
+			}
+			c.notice(b, r.ChatID, "「"+c.botName(r.BotID)+"」的活连续中断了几次，先停下了。")
+			r.Status = model.Failed
+			continue
+		}
+		next := *r
+		next.ID, next.Status, next.Attempt = "r-"+r.ID, model.Queued, r.Attempt+1
+		next.Started, next.Ended, next.Activity = time.Time{}, time.Time{}, ""
+		next.Note = join(r.Note, "上次执行到一半应用就退出了。上次的命令可能已经做完，也可能还在运行。先检查现状，不要重复做已经做过的事。")
+		c.order++
+		next.Order = c.order
+		c.runs[next.ID] = &next
+		b.put("run", next.ID, &next)
+		if t != nil && (t.Status == model.Doing || t.Status == model.Waiting) {
+			c.setStatus(b, t, model.Todo)
+		}
+	}
+}
+
+func join(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" || strings.Contains(a, b) {
+		return a
+	}
+	return a + "\n" + b
+}
+
+// Subscribe 订阅事件。跟不上时通道会被关闭，重新订阅即可。
+func (c *Core) Subscribe() (<-chan Event, func()) {
+	ch := make(chan Event, 512)
+	c.mu.Lock()
+	c.subs[ch] = true
+	c.mu.Unlock()
+	return ch, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.subs[ch] {
+			delete(c.subs, ch)
+			close(ch)
+		}
+	}
+}
+
+func (c *Core) emit(e Event) {
+	for ch := range c.subs {
+		select {
+		case ch <- e:
+		default:
+			delete(c.subs, ch)
+			close(ch)
+		}
+	}
+}
+
+// batch 收集一次操作的全部改动，一个事务写入，写完再通知界面。
+type batch struct {
+	puts     map[[2]string]any
+	keys     [][2]string
+	dels     [][2]string
+	add      []*model.Message
+	update   []*model.Message
+	wipe     []string
+	notifies []Notification
+	after    []func()
+}
+
+func (b *batch) put(kind, id string, v any) {
+	k := [2]string{kind, id}
+	if _, ok := b.puts[k]; !ok {
+		b.keys = append(b.keys, k)
+	}
+	b.puts[k] = v
+}
+
+func (b *batch) del(kind, id string) {
+	delete(b.puts, [2]string{kind, id})
+	b.dels = append(b.dels, [2]string{kind, id})
+}
+
+var errClosed = errors.New("应用正在退出")
+
+// do 在锁内执行一次操作。fn 返回错误时不能已经改过内存状态。
+func (c *Core) do(fn func(*batch) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b := &batch{puts: map[[2]string]any{}}
+	if err := fn(b); err != nil {
+		return err
+	}
+	if !c.closed {
+		c.schedule(b)
+	}
+	return c.commit(b)
+}
+
+func (c *Core) commit(b *batch) error {
+	err := c.st.Update(func(tx *store.Tx) error {
+		for _, chat := range b.wipe {
+			if err := tx.DeleteChatMessages(chat); err != nil {
+				return err
+			}
+		}
+		for _, m := range b.add {
+			if err := tx.AddMessage(m); err != nil {
+				return err
+			}
+			if ch := c.chats[m.ChatID]; ch != nil {
+				ch.LastSeq, ch.LastAt, ch.Preview = m.Seq, m.Created, c.preview(m)
+				if m.Sender == model.UserID {
+					ch.ReadSeq = m.Seq
+				}
+				b.put("chat", ch.ID, ch)
+			}
+		}
+		for _, m := range b.update {
+			if err := tx.PutMessage(m); err != nil {
+				return err
+			}
+		}
+		for _, k := range b.dels {
+			if err := tx.Delete(k[0], k[1]); err != nil {
+				return err
+			}
+		}
+		for _, k := range b.keys {
+			if v, ok := b.puts[k]; ok {
+				if err := tx.Put(k[0], k[1], v); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("写数据库失败: %v", err)
+		return fmt.Errorf("保存失败: %w", err)
+	}
+	for _, m := range b.add {
+		cp := *m
+		c.emit(Event{Type: "message", Message: &cp})
+	}
+	for _, m := range b.update {
+		cp := *m
+		c.emit(Event{Type: "message", Message: &cp})
+	}
+	if len(b.keys)+len(b.dels) > 0 {
+		s := c.snapshot()
+		c.emit(Event{Type: "state", State: &s})
+	}
+	if c.settings.Notify {
+		for i := range b.notifies {
+			c.emit(Event{Type: "notify", Notify: &b.notifies[i]})
+		}
+	}
+	for _, f := range b.after {
+		f()
+	}
+	return nil
+}
+
+func (c *Core) preview(m *model.Message) string {
+	text := m.Text
+	if m.Card != nil {
+		text = m.Card.Title
+	}
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > 60 {
+		text = string(r[:60]) + "…"
+	}
+	if m.Sender == model.UserID || m.Sender == model.SystemID {
+		return text
+	}
+	return c.botName(m.Sender) + "：" + text
+}
+
+func (c *Core) botName(id string) string {
+	switch id {
+	case model.UserID:
+		return c.settings.UserName
+	case model.SystemID:
+		return "系统"
+	}
+	if b := c.bots[id]; b != nil {
+		return b.Name
+	}
+	return "已删除的 bot"
+}
+
+func (c *Core) message(chat, sender string, kind model.MessageKind, text string) *model.Message {
+	return &model.Message{ID: newID("m"), ChatID: chat, Sender: sender, Kind: kind, Text: text, Created: time.Now()}
+}
+
+func (c *Core) notice(b *batch, chat, text string) {
+	if c.chats[chat] != nil {
+		b.add = append(b.add, c.message(chat, model.SystemID, model.Notice, text))
+	}
+}
+
+// addCard 发一张等用户处理的卡片，并弹「要你决定」类通知。
+func (c *Core) addCard(b *batch, m *model.Message, notifyKind string) {
+	m.Card.Status = model.CardPending
+	b.add = append(b.add, m)
+	card := &PendingCard{ID: m.ID, ChatID: m.ChatID, Kind: m.Kind, BotID: m.Sender, RunID: m.RunID, TaskID: m.TaskID, RootID: m.RootID, Title: m.Card.Title}
+	c.cards[m.ID] = card
+	b.put("card", m.ID, card)
+	b.notifies = append(b.notifies, Notification{Kind: notifyKind, Title: c.botName(m.Sender), Body: m.Card.Title, ChatID: m.ChatID})
+}
+
+func (c *Core) closeCard(b *batch, id, status, answer string) {
+	if c.cards[id] == nil {
+		return
+	}
+	delete(c.cards, id)
+	b.del("card", id)
+	// 本批次里新发的卡片还没入库。
+	for _, m := range b.add {
+		if m.ID == id {
+			m.Card.Status, m.Card.Answer = status, answer
+			return
+		}
+	}
+	if m, err := c.st.Message(id); err == nil && m.Card != nil {
+		m.Card.Status, m.Card.Answer = status, answer
+		b.update = append(b.update, &m)
+	}
+}
+
+func (c *Core) cardList() []*PendingCard {
+	out := make([]*PendingCard, 0, len(c.cards))
+	for _, v := range c.cards {
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func (c *Core) snapshot() State {
+	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Settings: c.settings, DataDir: c.opt.DataDir}
+	for _, v := range c.bots {
+		s.Bots = append(s.Bots, *v)
+	}
+	for _, v := range c.chats {
+		ch := *v
+		ch.Members = slices.Clone(v.Members)
+		s.Chats = append(s.Chats, ch)
+	}
+	for _, v := range c.tasks {
+		s.Tasks = append(s.Tasks, *v)
+	}
+	for _, v := range c.runs {
+		if v.Status == model.Queued || v.Status == model.Running || v.Status == model.Held {
+			s.Runs = append(s.Runs, *v)
+		}
+	}
+	for _, v := range c.cardList() {
+		s.Cards = append(s.Cards, *v)
+	}
+	sort.Slice(s.Bots, func(i, j int) bool { return s.Bots[i].Created.Before(s.Bots[j].Created) })
+	sort.Slice(s.Chats, func(i, j int) bool { return s.Chats[i].Created.Before(s.Chats[j].Created) })
+	sort.Slice(s.Tasks, func(i, j int) bool { return s.Tasks[i].Num > s.Tasks[j].Num })
+	sort.Slice(s.Runs, func(i, j int) bool { return s.Runs[i].Order < s.Runs[j].Order })
+	for name := range c.opt.Backends {
+		s.Backends = append(s.Backends, name)
+	}
+	sort.Strings(s.Backends)
+	return s
+}
+
+// State 返回当前状态。
+func (c *Core) State() State {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.snapshot()
+}
+
+// Streams 返回正在进行中的回复，界面重新连上时用。
+func (c *Core) Streams() []Stream {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []Stream{}
+	for _, a := range c.active {
+		out = append(out, a.stream())
+	}
+	return out
+}
+
+// Messages 返回 before 之前的一页消息。
+func (c *Core) Messages(chat string, before int64) ([]model.Message, error) {
+	return c.st.Before(chat, before, 60)
+}
+
+// Logs 返回一次运行的完整日志。
+func (c *Core) Logs(run string) ([]string, error) { return c.st.Logs(run) }

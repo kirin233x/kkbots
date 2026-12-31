@@ -1,0 +1,217 @@
+package core
+
+// bot 通过 `kkbots tool …` 调用的命令。身份只认一次性令牌。
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/kirin233x/kkbots/internal/model"
+)
+
+type toolArgs struct {
+	Title    string   `json:"title"`
+	Detail   string   `json:"detail"`
+	Assignee string   `json:"assignee"`
+	Num      int      `json:"num"`
+	Status   string   `json:"status"`
+	Note     string   `json:"note"`
+	Text     string   `json:"text"`
+	Question string   `json:"question"`
+	Options  []string `json:"options"`
+}
+
+// Tool 执行一条 bot 命令，返回给 bot 看的文字。
+func (c *Core) Tool(token, name string, raw json.RawMessage) (string, error) {
+	var in toolArgs
+	if len(strings.TrimSpace(string(raw))) > 0 {
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return "", fmt.Errorf("参数不是合法的 JSON: %w", err)
+		}
+	}
+	var out string
+	var logRun string
+	err := c.do(func(b *batch) error {
+		var a *active
+		for _, x := range c.active {
+			if token != "" && x.token == token {
+				a = x
+			}
+		}
+		if a == nil {
+			return errors.New("令牌无效，或者这一轮已经结束")
+		}
+		r, chat, bot := c.runs[a.runID], c.chats[a.chatID], c.bots[a.botID]
+		if r == nil || chat == nil || bot == nil {
+			return errors.New("会话已经不存在")
+		}
+		logRun = a.runID
+		var err error
+		out, err = c.tool(b, a, r, chat, bot, name, in)
+		return err
+	})
+	if logRun != "" {
+		c.log(logRun, fmt.Sprintf("应用命令 %s %s → %s", name, clip(string(raw), 500), clip(out, 300)))
+	}
+	return out, err
+}
+
+func (c *Core) member(chat *model.Chat, name string) (string, error) {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "@")
+	var names []string
+	for _, id := range chat.Members {
+		if b := c.bots[id]; b != nil {
+			if strings.EqualFold(b.Name, name) || id == name {
+				return id, nil
+			}
+			names = append(names, b.Name)
+		}
+	}
+	return "", fmt.Errorf("群里没有叫「%s」的成员。成员有：%s", name, strings.Join(names, "、"))
+}
+
+func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *model.Bot, name string, in toolArgs) (string, error) {
+	memory := filepath.Join(c.botDir(bot.ID), "MEMORY.md")
+	text := strings.TrimSpace(in.Text)
+	switch name {
+	case "create_task":
+		title := strings.TrimSpace(in.Title)
+		if title == "" {
+			return "", errors.New("title 不能为空")
+		}
+		assignee := bot.ID
+		if in.Assignee != "" {
+			id, err := c.member(chat, in.Assignee)
+			if err != nil {
+				return "", err
+			}
+			assignee = id
+		}
+		for _, t := range c.tasks {
+			if t.RootID == r.RootID && t.Creator == bot.ID && t.Assignee == assignee && t.Title == title && t.Status != model.Done {
+				return fmt.Sprintf("任务 #%d 已经建过了", t.Num), nil
+			}
+		}
+		t := c.newTask(b, chat.ID, clip(title, 80), strings.TrimSpace(in.Detail), assignee, bot.ID, r.RootID)
+		a.touched[t.ID], a.woke[assignee] = true, true
+		who := c.botName(assignee)
+		if assignee == bot.ID {
+			who = "自己"
+		}
+		c.notice(b, chat.ID, fmt.Sprintf("%s 建了任务 #%d「%s」，交给 %s", bot.Name, t.Num, t.Title, who))
+		c.wake(b, bot.ID, &model.Run{BotID: assignee, ChatID: chat.ID, TaskID: t.ID, RootID: r.RootID, Trigger: r.Trigger, Kind: model.TaskRun})
+		return fmt.Sprintf("已建任务 #%d，交给%s。应用会在后台叫起执行者，你不用等，做完这一轮就结束。", t.Num, who), nil
+
+	case "update_task":
+		var t *model.Task
+		for _, x := range c.tasks {
+			if x.ChatID == chat.ID && (in.Num != 0 && x.Num == in.Num || in.Num == 0 && x.ID == a.taskID) {
+				t = x
+			}
+		}
+		switch {
+		case t == nil:
+			return "", errors.New("没有这个任务")
+		case t.Assignee != bot.ID && t.Creator != bot.ID:
+			return "", errors.New("只能更新自己负责或自己派出的任务")
+		case t.Status == model.Done:
+			return "", errors.New("任务已经完成")
+		}
+		if in.Note != "" {
+			t.Note = clip(strings.TrimSpace(in.Note), 500)
+		}
+		switch in.Status {
+		case "", "doing":
+		case "waiting":
+			c.setStatus(b, t, model.Waiting)
+		case "review":
+			c.setStatus(b, t, model.InCheck)
+			if a.taskID != t.ID {
+				c.reviewCard(b, r, t)
+			}
+		default:
+			return "", errors.New("status 只能是 waiting、review 或 doing；完成由用户决定")
+		}
+		a.touched[t.ID] = true
+		b.put("task", t.ID, t)
+		return "已更新", nil
+
+	case "list_tasks":
+		var list []*model.Task
+		for _, t := range c.tasks {
+			if t.ChatID == chat.ID {
+				list = append(list, t)
+			}
+		}
+		sort.Slice(list, func(i, j int) bool { return list[i].Num < list[j].Num })
+		var lines []string
+		for _, t := range list {
+			lines = append(lines, fmt.Sprintf("#%d [%s] %s（%s） %s", t.Num, t.Status, t.Title, c.botName(t.Assignee), t.Note))
+		}
+		if len(lines) == 0 {
+			return "还没有任务", nil
+		}
+		return strings.Join(lines, "\n"), nil
+
+	case "ask_user":
+		q := strings.TrimSpace(in.Question)
+		if q == "" {
+			return "", errors.New("question 不能为空")
+		}
+		m := c.message(chat.ID, bot.ID, model.Question, "")
+		m.RunID, m.TaskID, m.RootID = r.ID, r.TaskID, r.RootID
+		m.Card = &model.Card{Title: q, Options: in.Options}
+		if len(m.Card.Options) > 6 {
+			m.Card.Options = m.Card.Options[:6]
+		}
+		a.asked = true
+		if t := c.tasks[a.taskID]; t != nil {
+			c.setStatus(b, t, model.Waiting)
+		}
+		c.addCard(b, m, "decide")
+		return "问题已经发给用户。现在结束这一轮，用户回答后应用会再叫你。", nil
+
+	case "remember":
+		if text == "" {
+			return "", errors.New("text 不能为空")
+		}
+		if strings.Contains(readFile(memory), "- "+strings.Join(strings.Fields(text), " ")+"\n") {
+			return "已经记过了", nil
+		}
+		if err := appendLine(memory, text); err != nil {
+			return "", err
+		}
+		c.notice(b, chat.ID, fmt.Sprintf("%s 记住了：%s", bot.Name, clip(text, 80)))
+		return "记住了", nil
+
+	case "forget":
+		if text == "" {
+			return "", errors.New("text 不能为空")
+		}
+		lines := strings.Split(readFile(memory), "\n")
+		kept := slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return strings.HasPrefix(l, "- ") && strings.Contains(l, text) })
+		if len(kept) == len(lines) {
+			return "", errors.New("记忆里没有找到这段")
+		}
+		if err := writeFile(memory, strings.Join(kept, "\n")); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("删了 %d 条", len(lines)-len(kept)), nil
+
+	case "propose_common":
+		if text == "" {
+			return "", errors.New("text 不能为空")
+		}
+		m := c.message(chat.ID, bot.ID, model.Proposal, "")
+		m.RunID, m.RootID = r.ID, r.RootID
+		m.Card = &model.Card{Title: bot.Name + " 提议写进通识", Detail: text}
+		c.addCard(b, m, "decide")
+		return "已提议，用户同意后才会写入", nil
+	}
+	return "", fmt.Errorf("没有叫 %s 的命令", name)
+}

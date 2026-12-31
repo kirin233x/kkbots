@@ -1,0 +1,644 @@
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kirin233x/kkbots/internal/backend"
+	"github.com/kirin233x/kkbots/internal/mention"
+	"github.com/kirin233x/kkbots/internal/model"
+	"github.com/kirin233x/kkbots/internal/policy"
+)
+
+var (
+	errStopped  = errors.New("用户停止")
+	errShutdown = errors.New("应用退出")
+	errTimeout  = errors.New("任务超时")
+)
+
+// quiet 是 bot 表示「没什么要说」的记号。
+const quiet = "[静默]"
+
+type active struct {
+	runID  string
+	chatID string
+	botID  string
+	taskID string
+	cancel context.CancelCauseFunc
+	token  string
+	text   strings.Builder
+	dirty  bool
+	doing  string
+	seq    int64 // 这次带给 bot 的最后一条消息
+
+	waiting int // 正在等用户批准的请求数
+	worked  time.Duration
+	touched map[string]bool // 本次用命令建过或更新过的任务
+	woke    map[string]bool // 本次已经派了活的 bot
+	asked   bool            // 本次问过用户问题
+}
+
+func (a *active) stream() Stream {
+	return Stream{RunID: a.runID, ChatID: a.chatID, BotID: a.botID, TaskID: a.taskID, Text: a.text.String(), Activity: a.doing}
+}
+
+// tick 每 100 毫秒合并推送一次流式输出，并累计任务用时。
+func (c *Core) tick() {
+	defer c.wg.Done()
+	const step = 100 * time.Millisecond
+	t := time.NewTicker(step)
+	defer t.Stop()
+	for {
+		select {
+		case <-c.stop:
+			return
+		case <-t.C:
+		}
+		c.mu.Lock()
+		limit := time.Duration(c.settings.TimeoutMinutes) * c.opt.Minute
+		for _, a := range c.active {
+			if a.dirty {
+				a.dirty = false
+				s := a.stream()
+				c.emit(Event{Type: "stream", Stream: &s})
+			}
+			if a.taskID != "" && a.waiting == 0 {
+				a.worked += step
+				if limit > 0 && a.worked >= limit {
+					a.cancel(errTimeout)
+				}
+			}
+		}
+		c.mu.Unlock()
+	}
+}
+
+func (c *Core) root(b *batch, id, chat string) *model.Root {
+	r := c.roots[id]
+	if r == nil {
+		r = &model.Root{ID: id, ChatID: chat, Limit: c.settings.ChainLimit}
+		c.roots[id] = r
+		b.put("root", id, r)
+	}
+	return r
+}
+
+// enqueue 记一次叫醒。同一个 bot 在同一会话里还没开工的聊天叫醒会合并。
+func (c *Core) enqueue(b *batch, r *model.Run) *model.Run {
+	if r.Kind != model.TaskRun && r.Status != model.Held {
+		for _, q := range c.runs {
+			if q.Status == model.Queued && q.Kind != model.TaskRun && q.BotID == r.BotID && q.ChatID == r.ChatID {
+				q.RootID, q.Trigger, q.Note = r.RootID, r.Trigger, join(q.Note, r.Note)
+				if r.Kind == model.ReportRun {
+					q.Kind = r.Kind
+				}
+				b.put("run", q.ID, q)
+				return q
+			}
+		}
+	}
+	if r.Status == "" {
+		r.Status = model.Queued
+	}
+	if r.ID == "" {
+		r.ID = newID("run")
+	}
+	c.order++
+	r.Order, r.Created = c.order, time.Now()
+	c.runs[r.ID] = r
+	b.put("run", r.ID, r)
+	return r
+}
+
+// wake 是由 bot 引起的叫醒（点名、派活、交回结果），受上限约束。by 是引起它的 bot。
+func (c *Core) wake(b *batch, by string, r *model.Run) {
+	root := c.root(b, r.RootID, r.ChatID)
+	if root.Stopped {
+		return
+	}
+	root.Count++
+	b.put("root", root.ID, root)
+	if root.Count <= root.Limit {
+		c.enqueue(b, r)
+		return
+	}
+	r.Status = model.Held
+	c.enqueue(b, r)
+	if root.Card != "" && c.cards[root.Card] != nil {
+		return
+	}
+	m := c.message(r.ChatID, by, model.Limit, "")
+	m.RootID = root.ID
+	m.Card = &model.Card{
+		Title:  fmt.Sprintf("成员之间已经互相叫了 %d 次，先停下来问你", root.Limit),
+		Detail: fmt.Sprintf("接下来想叫「%s」。继续会再放行 %d 次。", c.botName(r.BotID), c.settings.ChainLimit),
+	}
+	root.Card = m.ID
+	c.addCard(b, m, "decide")
+}
+
+func (c *Core) sessionKey(r *model.Run) string {
+	if t := c.tasks[r.TaskID]; t != nil {
+		return t.Session
+	}
+	return chatKey(r.ChatID, r.BotID)
+}
+
+func chatKey(chat, bot string) string { return "chat:" + chat + ":" + bot }
+
+func overlap(a, b string) bool {
+	in := func(p, dir string) bool {
+		r, err := filepath.Rel(dir, p)
+		return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
+	}
+	return in(a, b) || in(b, a)
+}
+
+// schedule 挑能开工的叫醒：同一会话串行；任务受并发上限约束，同一工作目录的任务串行。
+func (c *Core) schedule(b *batch) {
+	busy := map[string]bool{}
+	var dirs []string
+	tasks := 0
+	var queued []*model.Run
+	for _, r := range c.runs {
+		switch r.Status {
+		case model.Queued:
+			queued = append(queued, r)
+		case model.Running:
+			busy[c.sessionKey(r)] = true
+			if r.Kind == model.TaskRun {
+				tasks++
+				if bot := c.bots[r.BotID]; bot != nil {
+					dirs = append(dirs, bot.Workdir)
+				}
+			}
+		}
+	}
+	// 刚结束状态还没清掉的进程也占着会话。
+	for _, a := range c.active {
+		if r := c.runs[a.runID]; r != nil {
+			busy[c.sessionKey(r)] = true
+		}
+	}
+	sort.Slice(queued, func(i, j int) bool { return queued[i].Order < queued[j].Order })
+	for _, r := range queued {
+		bot, chat, task := c.bots[r.BotID], c.chats[r.ChatID], c.tasks[r.TaskID]
+		if bot == nil || chat == nil || r.TaskID != "" && task == nil {
+			r.Status = model.Stopped
+			b.put("run", r.ID, r)
+			continue
+		}
+		key := c.sessionKey(r)
+		if busy[key] {
+			continue
+		}
+		if r.Kind == model.TaskRun {
+			if tasks >= max(c.settings.Concurrency, 1) || slices.ContainsFunc(dirs, func(d string) bool { return overlap(d, bot.Workdir) }) {
+				continue
+			}
+			tasks++
+			dirs = append(dirs, bot.Workdir)
+		}
+		busy[key] = true
+		c.begin(b, r, bot, chat, task)
+	}
+}
+
+// begin 把叫醒标为运行中。进程在记录写进数据库之后才启动。
+func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, task *model.Task) {
+	r.Status, r.Started, r.Activity = model.Running, time.Now(), ""
+	b.put("run", r.ID, r)
+	if task != nil {
+		c.setStatus(b, task, model.Doing)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	a := &active{runID: r.ID, chatID: r.ChatID, botID: r.BotID, taskID: r.TaskID, cancel: cancel, token: newID("") + newID(""),
+		touched: map[string]bool{}, woke: map[string]bool{}}
+	c.active[r.ID] = a
+
+	key := c.sessionKey(r)
+	s := c.sessions[key]
+	if s == nil {
+		s = &session{Key: key}
+		c.sessions[key] = s
+	}
+	// 换了后端或工作目录，原来的会话接不上了。
+	if s.Backend != bot.Backend || s.Workdir != bot.Workdir {
+		s.Backend, s.Workdir, s.ID, s.Cursor = bot.Backend, bot.Workdir, "", s.Floor
+		b.put("session", key, s)
+	}
+	sessionID, cursor := s.ID, s.Cursor
+	be := c.opt.Backends[bot.Backend]
+	name := bot.Backend
+	run := *r
+	botCopy, chatCopy := *bot, *chat
+	chatCopy.Members = slices.Clone(chat.Members)
+	req := backend.Request{
+		SessionID: sessionID, Model: bot.Model, Workdir: bot.Workdir,
+		Auto: c.settings.PermissionMode == "auto",
+		Env: append(slices.Clone(c.opt.BaseEnv),
+			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TOKEN="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
+	}
+	req.Binary = c.binary(name)
+	c.wg.Add(1)
+	b.after = append(b.after, func() {
+		go func() {
+			defer c.wg.Done()
+			var res backend.Result
+			// 构造上下文要读数据库，放在锁外的协程里做。
+			prompt, trigger, seq, err := c.buildPrompt(run, botCopy, chatCopy, cursor, sessionID == "")
+			if err == nil {
+				err = c.ensureDirs(botCopy)
+			}
+			switch {
+			case err != nil:
+			case be == nil:
+				err = fmt.Errorf("没有叫 %q 的后端", name)
+			default:
+				c.mu.Lock()
+				a.seq = seq
+				req.SystemPrompt = c.systemPrompt(botCopy, chatCopy)
+				c.mu.Unlock()
+				req.Prompt, req.Trigger = prompt, trigger
+				c.log(a.runID, "提示词\n"+prompt)
+				res, err = be.Run(ctx, req, &observer{c: c, a: a, ctx: ctx, bot: botCopy})
+			}
+			cause := context.Cause(ctx)
+			cancel(nil)
+			c.finish(a, res, err, cause)
+		}()
+	})
+}
+
+func (c *Core) binary(backendName string) string {
+	switch backendName {
+	case "claude":
+		return c.settings.ClaudePath
+	case "dsh":
+		return c.settings.DshPath
+	}
+	return ""
+}
+
+func (c *Core) log(run, line string) {
+	if err := c.st.AddLog(run, line); err != nil {
+		log.Printf("写日志失败: %v", err)
+	}
+}
+
+// observer 接收一次运行里发生的事。
+type observer struct {
+	c   *Core
+	a   *active
+	ctx context.Context
+	bot model.Bot
+}
+
+func (o *observer) Session(id string) {
+	_ = o.c.do(func(b *batch) error {
+		r := o.c.runs[o.a.runID]
+		if r == nil {
+			return nil
+		}
+		key := o.c.sessionKey(r)
+		if s := o.c.sessions[key]; s != nil && s.ID != id {
+			s.ID = id
+			b.put("session", key, s)
+		}
+		return nil
+	})
+}
+
+func (o *observer) Delta(text string) {
+	o.c.mu.Lock()
+	defer o.c.mu.Unlock()
+	o.a.text.WriteString(text)
+	o.a.dirty = true
+}
+
+func (o *observer) Reset() {
+	o.c.mu.Lock()
+	defer o.c.mu.Unlock()
+	o.a.text.Reset()
+	o.a.dirty = true
+}
+
+func (o *observer) Log(line string) { o.c.log(o.a.runID, line) }
+
+func (o *observer) env() policy.Env {
+	return policy.Env{Workdir: o.bot.Workdir, DataDir: o.c.opt.DataDir, BotDir: o.c.botDir(o.bot.ID), Home: homeOf(o.c.opt.BaseEnv), ToolBin: o.c.opt.ToolBin}
+}
+
+func (o *observer) Check(call policy.Call) policy.Verdict {
+	v := policy.Check(call, o.env())
+	line := policy.Describe(call)
+	if v.Action == policy.Deny {
+		line += "（已拒绝：" + v.Reason + "）"
+	}
+	o.c.log(o.a.runID, line)
+	_ = o.c.do(func(b *batch) error {
+		o.a.doing, o.a.dirty = policy.Describe(call), true
+		if v.Action == policy.Allow && v.Mutates {
+			o.c.markChanged(b, o.a.runID)
+		}
+		return nil
+	})
+	return v
+}
+
+// markChanged 马上落库，应用中途退出也记得改过东西。
+func (c *Core) markChanged(b *batch, runID string) {
+	r := c.runs[runID]
+	if r == nil || r.Changed {
+		return
+	}
+	r.Changed = true
+	b.put("run", r.ID, r)
+	if t := c.tasks[r.TaskID]; t != nil {
+		t.Changed = true
+		b.put("task", t.ID, t)
+	}
+}
+
+type decision struct {
+	ok   bool
+	note string
+}
+
+func (o *observer) Confirm(ctx context.Context, call policy.Call, v policy.Verdict) (bool, string) {
+	c := o.c
+	ch := make(chan decision, 1)
+	var id string
+	err := c.do(func(b *batch) error {
+		if c.active[o.a.runID] != o.a || context.Cause(o.ctx) != nil {
+			return errStopped
+		}
+		detail := call.Command
+		if detail == "" {
+			detail = call.Path
+		}
+		m := c.message(o.a.chatID, o.a.botID, model.Permission, "")
+		m.RunID, m.TaskID = o.a.runID, o.a.taskID
+		if r := c.runs[o.a.runID]; r != nil {
+			m.RootID = r.RootID
+		}
+		m.Card = &model.Card{Title: "想要" + v.Category, Detail: detail, Category: v.Category}
+		id = m.ID
+		c.pending[id] = ch
+		o.a.waiting++
+		if t := c.tasks[o.a.taskID]; t != nil {
+			c.setStatus(b, t, model.Waiting)
+		}
+		c.addCard(b, m, "decide")
+		return nil
+	})
+	if err != nil {
+		return false, ""
+	}
+	var d decision
+	select {
+	case d = <-ch:
+	case <-ctx.Done():
+	case <-o.ctx.Done():
+	}
+	_ = c.do(func(b *batch) error {
+		delete(c.pending, id)
+		c.closeCard(b, id, model.CardExpired, "") // 还没回答就结束了
+		o.a.waiting--
+		if t := c.tasks[o.a.taskID]; t != nil && c.active[o.a.runID] == o.a && o.a.waiting == 0 && t.Status == model.Waiting && context.Cause(o.ctx) == nil {
+			c.setStatus(b, t, model.Doing)
+		}
+		if d.ok && v.Mutates {
+			c.markChanged(b, o.a.runID)
+		}
+		return nil
+	})
+	c.log(o.a.runID, fmt.Sprintf("用户%s：%s %s", map[bool]string{true: "允许", false: "拒绝"}[d.ok], v.Category, d.note))
+	return d.ok, d.note
+}
+
+func (c *Core) setStatus(b *batch, t *model.Task, s model.TaskStatus) {
+	t.Status, t.Updated = s, time.Now()
+	b.put("task", t.ID, t)
+}
+
+// finish 在后端返回后收尾。回复、任务状态、下一批叫醒一起写入。
+func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
+	if err != nil && cause == nil {
+		c.log(a.runID, "出错 "+err.Error())
+	}
+	_ = c.do(func(b *batch) error {
+		delete(c.active, a.runID)
+		r := c.runs[a.runID]
+		if r == nil { // bot 或会话已经删了
+			return nil
+		}
+		for _, card := range c.cardList() {
+			if card.RunID == r.ID && card.Kind == model.Permission {
+				c.closeCard(b, card.ID, model.CardExpired, "")
+			}
+		}
+		r.Ended, r.Activity = time.Now(), ""
+		b.put("run", r.ID, r)
+		t := c.tasks[r.TaskID]
+		switch {
+		case errors.Is(cause, errShutdown):
+			r.Status = model.Interrupted
+		case errors.Is(cause, errStopped):
+			r.Status = model.Stopped
+			if t != nil && (t.Status == model.Doing || t.Status == model.Waiting) {
+				c.setStatus(b, t, model.Todo)
+				t.Note = "已停止"
+			}
+		case errors.Is(cause, errTimeout):
+			r.Status = model.Stopped
+			if t != nil {
+				c.setStatus(b, t, model.Waiting)
+				m := c.message(r.ChatID, r.BotID, model.Timeout, "")
+				m.TaskID, m.RunID, m.RootID = t.ID, r.ID, r.RootID
+				m.Card = &model.Card{Title: fmt.Sprintf("任务 #%d 已经跑了 %d 分钟，要继续吗？", t.Num, c.settings.TimeoutMinutes), Detail: t.Title}
+				c.addCard(b, m, "decide")
+			}
+		case err != nil:
+			c.fail(b, r, t, err)
+		default:
+			c.succeed(b, a, r, t, res)
+		}
+		return nil
+	})
+}
+
+func (c *Core) fail(b *batch, r *model.Run, t *model.Task, err error) {
+	r.Status, r.Error = model.Failed, err.Error()
+	m := c.message(r.ChatID, r.BotID, model.Timeout, "")
+	m.RunID, m.RootID = r.ID, r.RootID
+	m.Card = &model.Card{Title: "出错了，要重试吗？", Detail: err.Error(), Category: "error"}
+	if t != nil {
+		m.TaskID = t.ID
+		c.setStatus(b, t, model.Waiting)
+		t.Note = "出错了：" + err.Error()
+	}
+	c.addCard(b, m, "error")
+	if t != nil {
+		c.report(b, t)
+	}
+}
+
+func (c *Core) succeed(b *batch, a *active, r *model.Run, t *model.Task, res backend.Result) {
+	r.Status = model.Finished
+	if s := c.sessions[c.sessionKey(r)]; s != nil {
+		s.Cursor = max(s.Cursor, a.seq)
+		b.put("session", s.Key, s)
+	}
+	text := strings.TrimSpace(res.Text)
+	if strings.Trim(text, " 。.") == quiet {
+		text = ""
+	}
+	chat := c.chats[r.ChatID]
+	root := c.root(b, r.RootID, r.ChatID)
+
+	if text != "" {
+		m := c.message(r.ChatID, r.BotID, model.Text, text)
+		m.RunID, m.RootID, m.TaskID = r.ID, r.RootID, r.TaskID
+		b.add = append(b.add, m)
+		// 回复里点名别人，就把对方叫起来。@所有人 不触发任何人。
+		if chat.Kind == model.Group && !root.Stopped {
+			for _, id := range mention.Parse(text, c.members(chat)).IDs {
+				if id != r.BotID && !a.woke[id] {
+					c.wake(b, r.BotID, &model.Run{BotID: id, ChatID: r.ChatID, RootID: r.RootID, Trigger: m.ID, Kind: model.ChatRun})
+				}
+			}
+		}
+	}
+
+	switch {
+	case t != nil:
+		if text != "" {
+			t.Result = clip(text, 2000)
+		}
+		t.Changed = t.Changed || r.Changed
+		// bot 自己用命令改过状态（等你决定、待验收）时保留。
+		if t.Status == model.Doing {
+			switch {
+			case a.asked:
+				c.setStatus(b, t, model.Waiting)
+			case t.Changed:
+				c.setStatus(b, t, model.InCheck)
+			default:
+				c.setStatus(b, t, model.Done)
+				b.notifies = append(b.notifies, Notification{Kind: "done", Title: c.botName(r.BotID), Body: "做完了：" + t.Title, ChatID: r.ChatID})
+			}
+		} else if t.Status == model.Done && t.Changed {
+			c.setStatus(b, t, model.InCheck)
+		}
+		if t.Status == model.InCheck {
+			c.reviewCard(b, r, t)
+		}
+		b.put("task", t.ID, t)
+		c.report(b, t)
+	case r.Changed:
+		// 没建任务却改了东西：自动建一个待验收任务。
+		c.autoTask(b, a, r, text)
+	}
+}
+
+func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
+	// 本次已经把自己名下的某个任务交了验收，就不重复建。
+	for id := range a.touched {
+		if t := c.tasks[id]; t != nil && t.Assignee == r.BotID && t.Status == model.InCheck {
+			t.Changed = true
+			b.put("task", t.ID, t)
+			c.reviewCard(b, r, t)
+			return
+		}
+	}
+	title := ""
+	if m, err := c.st.Message(r.Trigger); err == nil {
+		title = m.Text
+	}
+	if title == "" {
+		title = reply
+	}
+	if title == "" {
+		title = c.botName(r.BotID) + " 改动了东西"
+	}
+	title = clip(strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), 60)
+	t := c.newTask(b, r.ChatID, title, "", r.BotID, r.BotID, r.RootID)
+	t.Auto, t.Changed, t.Result, t.Reported = true, true, clip(reply, 2000), true
+	t.Session = chatKey(r.ChatID, r.BotID)
+	c.setStatus(b, t, model.InCheck)
+	c.reviewCard(b, r, t)
+}
+
+func (c *Core) reviewCard(b *batch, r *model.Run, t *model.Task) {
+	for _, card := range c.cardList() {
+		if card.TaskID == t.ID && card.Kind == model.Review {
+			return
+		}
+	}
+	m := c.message(r.ChatID, t.Assignee, model.Review, "")
+	m.TaskID, m.RunID, m.RootID = t.ID, r.ID, r.RootID
+	m.Card = &model.Card{Title: fmt.Sprintf("任务 #%d 待验收：%s", t.Num, t.Title)}
+	c.addCard(b, m, "done")
+}
+
+// report 在派出的任务都有结果后，叫派活的 bot 回来汇总。
+func (c *Core) report(b *batch, done *model.Task) {
+	boss := done.Creator
+	if c.bots[boss] == nil || boss == done.Assignee {
+		return
+	}
+	var list []*model.Task
+	for _, t := range c.tasks {
+		if t.RootID == done.RootID && t.Creator == boss && t.Assignee != boss && t.ChatID == done.ChatID {
+			list = append(list, t)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Num < list[j].Num })
+	fresh := false
+	var lines []string
+	for _, t := range list {
+		if t.Status == model.Todo && t.Note != "已停止" || t.Status == model.Doing {
+			return
+		}
+		fresh = fresh || !t.Reported
+		state := map[model.TaskStatus]string{model.InCheck: "待验收（用户还没确认）", model.Done: "完成", model.Waiting: "卡住了，等用户决定", model.Todo: "已停止"}[t.Status]
+		lines = append(lines, fmt.Sprintf("- #%d %s（%s）：%s\n  结果：%s", t.Num, t.Title, c.botName(t.Assignee), state, clip(join(t.Result, t.Note), 800)))
+	}
+	if !fresh {
+		return
+	}
+	for _, t := range list {
+		t.Reported = true
+		b.put("task", t.ID, t)
+	}
+	c.wake(b, done.Assignee, &model.Run{BotID: boss, ChatID: done.ChatID, RootID: done.RootID, Kind: model.ReportRun,
+		Note: "你派出的任务都有结果了：\n" + strings.Join(lines, "\n") + "\n\n请向用户汇总，说清楚哪些还没验收。除非确实要返工，不要再点名成员。"})
+}
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+func homeOf(env []string) string {
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, "HOME="); ok {
+			return v
+		}
+		if v, ok := strings.CutPrefix(e, "USERPROFILE="); ok {
+			return v
+		}
+	}
+	return ""
+}

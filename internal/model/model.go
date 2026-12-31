@@ -1,0 +1,195 @@
+// Package model 是各层共用的数据类型。
+package model
+
+import "time"
+
+// UserID 和 SystemID 是消息发送者里的两个特殊值，其余都是 bot id。
+const (
+	UserID   = "user"
+	SystemID = "system"
+)
+
+// Bot 是一个成员。
+type Bot struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Avatar  string    `json:"avatar"` // 一个表情
+	Color   string    `json:"color"`
+	Intro   string    `json:"intro"`
+	Backend string    `json:"backend"`
+	Model   string    `json:"model"`
+	Workdir string    `json:"workdir"`
+	Created time.Time `json:"created"`
+}
+
+// ChatKind 区分群聊和私聊。
+type ChatKind string
+
+// 会话类型。
+const (
+	Group  ChatKind = "group"
+	Direct ChatKind = "dm"
+)
+
+// Chat 是一个群或一个私聊。
+type Chat struct {
+	ID      string    `json:"id"`
+	Kind    ChatKind  `json:"kind"`
+	Name    string    `json:"name"`
+	Members []string  `json:"members"`
+	Leader  string    `json:"leader"`
+	Created time.Time `json:"created"`
+	ReadSeq int64     `json:"readSeq"` // 用户读到哪条
+	LastSeq int64     `json:"lastSeq"`
+	LastAt  time.Time `json:"lastAt"`
+	Preview string    `json:"preview"`
+}
+
+// MessageKind 决定消息怎么显示。
+type MessageKind string
+
+// 消息类型。除 Text 和 Notice 外都是等用户操作的卡片。
+const (
+	Text       MessageKind = "text"
+	Notice     MessageKind = "notice"
+	Permission MessageKind = "permission"
+	Question   MessageKind = "question"
+	Proposal   MessageKind = "proposal"
+	Limit      MessageKind = "limit"
+	Timeout    MessageKind = "timeout"
+	Review     MessageKind = "review"
+)
+
+// 卡片状态。
+const (
+	CardPending = "pending"
+	CardYes     = "yes"
+	CardNo      = "no"
+	CardExpired = "expired"
+)
+
+// Card 是卡片消息的内容。
+type Card struct {
+	Status   string   `json:"status"`
+	Title    string   `json:"title"`
+	Detail   string   `json:"detail"`
+	Category string   `json:"category,omitempty"`
+	Options  []string `json:"options,omitempty"`
+	Answer   string   `json:"answer,omitempty"`
+}
+
+// Message 是聊天里的一条。
+type Message struct {
+	Seq     int64       `json:"seq"`
+	ID      string      `json:"id"`
+	ChatID  string      `json:"chatId"`
+	Sender  string      `json:"sender"`
+	Kind    MessageKind `json:"kind"`
+	Text    string      `json:"text"`
+	Card    *Card       `json:"card,omitempty"`
+	TaskID  string      `json:"taskId,omitempty"`
+	RunID   string      `json:"runId,omitempty"`
+	RootID  string      `json:"rootId,omitempty"`
+	Created time.Time   `json:"created"`
+}
+
+// TaskStatus 是任务状态。
+type TaskStatus string
+
+// 任务状态。Done 只能由用户给出，没改东西的问答任务除外。
+const (
+	Todo    TaskStatus = "todo"
+	Doing   TaskStatus = "doing"
+	Waiting TaskStatus = "waiting"
+	InCheck TaskStatus = "review"
+	Done    TaskStatus = "done"
+)
+
+// Task 是一件要花时间或要改东西的事。
+type Task struct {
+	ID       string     `json:"id"`
+	Num      int        `json:"num"`
+	ChatID   string     `json:"chatId"`
+	Title    string     `json:"title"`
+	Detail   string     `json:"detail"`
+	Assignee string     `json:"assignee"`
+	Creator  string     `json:"creator"` // "user" 或 bot id
+	Status   TaskStatus `json:"status"`
+	RootID   string     `json:"rootId"`
+	Result   string     `json:"result"`
+	Note     string     `json:"note"`
+	Session  string     `json:"session"` // 会话键
+	Changed  bool       `json:"changed"` // 改过东西，必须用户验收
+	Auto     bool       `json:"auto"`    // 应用自动建的
+	Reported bool       `json:"reported"`
+	Created  time.Time  `json:"created"`
+	Updated  time.Time  `json:"updated"`
+}
+
+// RunKind 是叫醒的原因。
+type RunKind string
+
+// 叫醒原因。
+const (
+	ChatRun   RunKind = "chat"
+	TaskRun   RunKind = "task"
+	ReportRun RunKind = "report"
+)
+
+// RunStatus 是一次叫醒的状态。
+type RunStatus string
+
+// 叫醒状态。Held 表示到了互相点名上限，等用户决定。
+const (
+	Queued      RunStatus = "queued"
+	Running     RunStatus = "running"
+	Held        RunStatus = "held"
+	Finished    RunStatus = "done"
+	Failed      RunStatus = "failed"
+	Stopped     RunStatus = "stopped"
+	Interrupted RunStatus = "interrupted"
+)
+
+// Run 是让一个 bot 干一次活。同一个 ID 只执行一次。
+type Run struct {
+	ID       string    `json:"id"`
+	BotID    string    `json:"botId"`
+	ChatID   string    `json:"chatId"`
+	TaskID   string    `json:"taskId,omitempty"`
+	RootID   string    `json:"rootId"`
+	Trigger  string    `json:"trigger,omitempty"` // 触发它的消息 id
+	Kind     RunKind   `json:"kind"`
+	Status   RunStatus `json:"status"`
+	Note     string    `json:"note,omitempty"` // 给 bot 的附加说明
+	Attempt  int       `json:"attempt,omitempty"`
+	Error    string    `json:"error,omitempty"`
+	Activity string    `json:"activity,omitempty"` // 正在做什么，一行
+	Changed  bool      `json:"changed,omitempty"`
+	Order    int64     `json:"order"`
+	Created  time.Time `json:"created"`
+	Started  time.Time `json:"started,omitzero"`
+	Ended    time.Time `json:"ended,omitzero"`
+}
+
+// Root 记一条用户消息引出的连锁。
+type Root struct {
+	ID      string `json:"id"`
+	ChatID  string `json:"chatId"`
+	Count   int    `json:"count"` // bot 引起的叫醒次数
+	Limit   int    `json:"limit"`
+	Stopped bool   `json:"stopped"`
+	Card    string `json:"card,omitempty"` // 到上限的卡片消息 id
+}
+
+// Settings 是用户可改的设置。
+type Settings struct {
+	ChainLimit     int    `json:"chainLimit"`
+	Concurrency    int    `json:"concurrency"`
+	TimeoutMinutes int    `json:"timeoutMinutes"`
+	PermissionMode string `json:"permissionMode"` // "auto" 或 "all"
+	ClaudePath     string `json:"claudePath"`
+	DshPath        string `json:"dshPath"`
+	Notify         bool   `json:"notify"`
+	UserName       string `json:"userName"`
+	Theme          string `json:"theme"` // "system"、"dark"、"light"
+}

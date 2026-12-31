@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/kirin233x/kkbots/verify/internal/appmcp"
-	"github.com/kirin233x/kkbots/verify/internal/fakellm"
+	"github.com/kirin233x/kkbots/internal/fakellm"
 	"github.com/kirin233x/kkbots/verify/internal/probe"
 	"github.com/kirin233x/kkbots/verify/internal/wire"
 )
