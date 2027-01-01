@@ -20,6 +20,7 @@ export async function connect(onEvent, onSync, onOnline) {
     runtime = await import('/wails/runtime.js')
     runtime.Events.On('kkbots', e => onEvent(e.data))
     runtime.Events.On('kkbots:open', e => onEvent({ type: 'open', chatId: e.data }))
+    runtime.Events.On('kkbots:voice', e => dispatchEvent(new CustomEvent('kkbots:voice', { detail: e.data })))
     onSync(first)
     return first
   }

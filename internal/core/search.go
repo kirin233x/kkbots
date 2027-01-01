@@ -97,3 +97,16 @@ func (c *Core) SkillsFor(chatID, text string) []Usable {
 	}
 	return out
 }
+
+// Names 是一个会话里成员的名字，语音识别拿去当提示。
+func (c *Core) Names(chatID string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	if chat := c.chats[chatID]; chat != nil {
+		for _, m := range c.members(chat) {
+			out = append(out, m.Name)
+		}
+	}
+	return out
+}

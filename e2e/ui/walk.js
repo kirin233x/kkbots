@@ -576,6 +576,50 @@ const tests = {
     await p.waitForSelector('.quota-tag.low')
     ok('快用完了顶栏有提醒', true)
   },
+  // 语音输入：边听边出字、停下、手动改、没权限、换会话
+  async voice({ p, send, idle, ok }) {
+    await p.addInitScript(() => {
+      window.heard = []
+      window.webkitSpeechRecognition = window.SpeechRecognition = class {
+        start() { window.mic = this; setTimeout(() => this.onstart(), 30) }
+        say(...parts) { this.onresult({ results: parts.map(t => [{ transcript: t }]) }) }
+        stop() { setTimeout(() => { if (this.last) this.say(this.last); this.onend(); window.heard.push('停') }, 60) }
+      }
+    })
+    await p.reload()
+    await p.waitForSelector('.mic')
+    const box = p.locator('.composer textarea')
+    await box.fill('帮我')
+    await p.click('.mic')
+    await p.waitForSelector('.mic.on')
+    await p.evaluate(() => { mic.say('修一下登录'); mic.last = '修一下登录页。' })
+    await p.waitForTimeout(100)
+    ok('边听边出，接在后面', (await box.inputValue()) === '帮我修一下登录')
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.mic:not(.on)')
+    ok('停下后补上最后的字', (await box.inputValue()) === '帮我修一下登录页。')
+    await p.click('.mic')
+    await p.waitForSelector('.mic.on')
+    await p.evaluate(() => mic.say('再加一句'))
+    await p.keyboard.type('！')
+    await p.waitForTimeout(50)
+    await p.evaluate(() => mic.say('再加一句，不该出现'))
+    await p.waitForTimeout(150)
+    ok('动手改了就不再动输入框', (await box.inputValue()) === '帮我修一下登录页。再加一句！' && (await p.locator('.mic.on').count()) === 0)
+    await box.fill('')
+    await p.click('.mic')
+    await p.waitForSelector('.mic.on')
+    await p.evaluate(() => { mic.onerror({ error: 'not-allowed' }); mic.onend() })
+    await p.waitForSelector('.toast.error')
+    ok('没权限说清楚', (await p.locator('.toast.error').innerText()).includes('麦克风权限') && (await p.locator('.mic.on').count()) === 0)
+    await p.click('.mic')
+    await p.waitForSelector('.mic.on')
+    await p.evaluate(() => mic.say('你好'))
+    await p.locator('.row', { hasText: '助理' }).first().click()
+    await p.waitForTimeout(300)
+    await p.evaluate(() => mic.say('串了'))
+    ok('换会话就停，不会串', (await box.inputValue()) === '' && (await p.locator('.mic.on').count()) === 0)
+  },
   // 附件：选文件、粘贴、拖进来、去掉、发出去、看大图、bot 发回来
   async files({ p, send, idle, ok }) {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')

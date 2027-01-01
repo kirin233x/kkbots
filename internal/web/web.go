@@ -22,6 +22,7 @@ import (
 
 	"github.com/kirin233x/kkbots/internal/core"
 	"github.com/kirin233x/kkbots/internal/model"
+	"github.com/kirin233x/kkbots/internal/voice"
 )
 
 // Host 是桌面壳提供的能力，网页版里为空。
@@ -39,6 +40,7 @@ type UI struct {
 	Assets fs.FS
 	Token  string // 网页版必填；桌面版在进程内访问，留空
 	Host   Host
+	Voice  *voice.Listener // 语音输入，只有带着助手的桌面版才有
 }
 
 type request struct {
@@ -67,7 +69,14 @@ func (u *UI) call(method string, in request) (any, error) {
 	c := u.Core
 	switch method {
 	case "state":
-		return map[string]any{"state": c.State(), "streams": c.Streams(), "host": u.Host != nil}, nil
+		return map[string]any{"state": c.State(), "streams": c.Streams(), "host": u.Host != nil, "voice": u.Voice.Ready()}, nil
+	case "listen":
+		return nil, u.Voice.Start(c.Names(in.ChatID))
+	case "hush":
+		if u.Voice != nil {
+			u.Voice.Stop()
+		}
+		return nil, nil
 	case "messages":
 		return c.Messages(in.ChatID, in.Before)
 	case "search":

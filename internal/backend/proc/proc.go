@@ -128,6 +128,9 @@ func (p *Proc) Stop() {
 	drain(5 * time.Second)
 }
 
+// Kill 直接结束整组进程，不等它收尾。
+func (p *Proc) Kill() { killGroup(p.cmd) }
+
 // Get 按路径取嵌套字段。
 func Get(v any, path ...string) any {
 	for _, k := range path {

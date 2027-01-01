@@ -13,6 +13,13 @@ if [ "$(uname)" = Darwin ]; then
 else
   CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -tags purego,production -trimpath -ldflags "-s -w" -o "$app/Contents/MacOS/kkbots" .
 fi
+# 语音助手要用 Apple 的编译器。没有就不带，应用里不出现话筒按钮。
+if command -v swiftc >/dev/null; then
+  cpu=$arch; [ "$arch" = amd64 ] && cpu=x86_64
+  swiftc -O -target "$cpu-apple-macos12.0" -o "$app/Contents/MacOS/kkbots-listen" mac/listen.swift
+else
+  echo "没有 swiftc，这一份不带语音输入"
+fi
 cp build/Info.plist "$app/Contents/Info.plist"
 cp build/appicon.icns "$app/Contents/Resources/appicon.icns"
 if command -v codesign >/dev/null; then

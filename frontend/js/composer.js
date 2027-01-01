@@ -1,10 +1,11 @@
 import { html, useState, useEffect, useRef, useLayoutEffect } from '../vendor/preact-htm.js'
-import { store, act, draft, bot } from './store.js'
+import { store, act, draft, bot, toast } from './store.js'
 import { Icon } from './ui.js'
 import { Avatar, noticeTyping } from './shape.js'
 import { Glide, Presence, animate, ease } from './motion.js'
 import { hue } from './markdown.js'
 import { Tray, addFiles, pendingFiles } from './files.js'
+import { canListen, listen } from './voice.js'
 
 // 光标前正在打的 @。
 function mentionAt(text, caret) {
@@ -30,6 +31,25 @@ export function Composer({ c, busy }) {
   const under = useRef()
   const picker = useRef()
   const files = pendingFiles(c.id)
+  const [mic, setMic] = useState(null) // 正在听 { ready, level, stop }
+  const ears = useRef(null)
+  const hush = () => { const e = ears.current; ears.current = null; setMic(null); e?.stop() }
+  // 听到的字接在已经写的后面，边听边出。手动改了、发出去了、换会话了就停。
+  const talk = () => {
+    if (ears.current) return ears.current.stop() // 等它把最后一点字报完
+    const me = { chat: c.id, before: box.current.value.replace(/\s+$/, '') }
+    ears.current = me
+    setMic({ level: 0 })
+    me.stop = listen(c.id, h => {
+      if (h.problem && ears.current === me) toast(h.problem)
+      if (ears.current !== me) return
+      if (h.text) update(me.before + (/[A-Za-z0-9]$/.test(me.before) ? ' ' : '') + h.text)
+      if (h.done) { ears.current = null; setMic(null); box.current.focus() }
+      else setMic(m => ({ ...m, ready: m?.ready || h.ready || !!h.text, level: h.level ?? m?.level ?? 0 }))
+    })
+    box.current.focus()
+  }
+  useEffect(() => hush, [c.id])
 
   const tall = useRef(0)
   useLayoutEffect(() => {
@@ -94,6 +114,7 @@ export function Composer({ c, busy }) {
   const send = async () => {
     const value = text.trim()
     if (!value && !files.length || sending || files.some(f => f.busy)) return
+    hush()
     setSending(true)
     store.launch = { rect: box.current.getBoundingClientRect(), text: value, at: performance.now() }
     animate(shell.current, [{ transform: 'scale(1)' }, { transform: 'scale(.985)' }, { transform: 'scale(1)' }], 420, ease.glide)
@@ -119,6 +140,7 @@ export function Composer({ c, busy }) {
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(popup.items[popup.index]); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPopup(null); return }
     }
+    if (e.key === 'Escape' && ears.current) { e.preventDefault(); e.stopPropagation(); ears.current.stop(); return }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
   }
 
@@ -157,11 +179,12 @@ export function Composer({ c, busy }) {
       <input type="file" multiple hidden ref=${picker} aria-label="选择附件" onChange=${e => { addFiles(c.id, e.target.files); e.target.value = ''; box.current.focus() }}/>
       <div class="paper"><div class="ink" ref=${under} aria-hidden="true">${paint()}${'\u200b'}</div>
       <textarea ref=${box} rows="1" value=${text} aria-label="消息"
-        placeholder=${c.kind === 'group' ? `交给${lead || '大家'}，@ 找成员，/ 用技能` : `和${c.name}说点什么，/ 用技能`}
-        onInput=${e => { update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key} onPaste=${paste}
+        placeholder=${mic ? mic.ready ? '在听，说吧…' : '正在打开麦克风…' : c.kind === 'group' ? `交给${lead || '大家'}，@ 找成员，/ 用技能` : `和${c.name}说点什么，/ 用技能`}
+        onInput=${e => { if (ears.current) hush(); update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key} onPaste=${paste}
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
         onClick=${refresh} onBlur=${() => { asked.current++; setPopup(null) }} onScroll=${e => { under.current.scrollTop = e.target.scrollTop }}></textarea></div>
       <${Presence} ms=${180}>${busy && ready && html`<button class="halt" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><i></i></button>`}</${Presence}>
+      ${canListen() && html`<button class=${'tool mic' + (mic ? ' on' : '')} style=${mic ? `--level:${mic.level}` : ''} data-tip=${mic ? '不听了（Esc）' : '说话'} aria-label=${mic ? '停止语音输入' : '语音输入'} aria-pressed=${!!mic} onMouseDown=${e => e.preventDefault()} onClick=${talk}><${Icon} name="mic" size=${18}/></button>`}
       <button class=${'go ' + mode} title=${mode === 'stop' ? '全部停止（⌘.）' : '发送（Enter）'} aria-label=${mode === 'stop' ? '停止' : '发送'}
         disabled=${mode === 'idle' || mode === 'send' && loading} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>
         <${Icon} name="up"/><i></i>

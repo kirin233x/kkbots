@@ -810,6 +810,12 @@ input.asked { width: 100%; height: 36px; margin-top: 12px; padding: 0 12px; bord
 .spent th, .spent td { background: none; border: 0; }
 .spent td span { display: flex; align-items: center; gap: 8px; }
 
+/* ---- 语音输入 ---- */
+.mic { flex: none; align-self: flex-end; border-radius: 99px; width: 36px; height: 36px; color: var(--muted); position: relative; }
+.mic[data-tip]::after { top: auto; bottom: calc(100% + 6px); }
+.mic.on { color: var(--accent-text); background: var(--tint-2); }
+.mic.on::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: .18; transform: scale(calc(1 + var(--level) * .6)); transition: transform .12s linear; pointer-events: none; }
+
 /* ---- 搜聊天 ---- */
 .found h4 { margin: 12px 12px 4px; font-size: var(--f1); font-weight: 500; color: var(--muted); }
 .found .hit { display: block; height: auto; padding: 8px 12px; white-space: normal; text-align: left; }

@@ -12,6 +12,7 @@ export const store = {
   ready: false,
   online: true,
   host: false,
+  voice: false,          // 桌面版带着语音助手
   state: null,
   messages: {}, // chatId -> 按 seq 排好的消息
   more: {},     // chatId -> 还有没有更早的
@@ -242,6 +243,7 @@ function onEvent(e) {
 
 function sync(data) {
   store.host = data.host
+  store.voice = data.voice
   applyState(data.state)
   store.streams = Object.fromEntries(data.streams.map(s => [s.runId, s]))
   store.ready = true

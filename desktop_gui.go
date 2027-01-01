@@ -8,6 +8,7 @@ import (
 	"html"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -20,6 +21,7 @@ import (
 	"github.com/kirin233x/kkbots/internal/core"
 	"github.com/kirin233x/kkbots/internal/model"
 	"github.com/kirin233x/kkbots/internal/shellenv"
+	"github.com/kirin233x/kkbots/internal/voice"
 	"github.com/kirin233x/kkbots/internal/web"
 )
 
@@ -124,7 +126,7 @@ func desktop() error {
 		return failed(wapp, &handler, err)
 	}
 	opened = a
-	var ui http.Handler = &web.UI{Core: a.Core, Assets: assets(), Host: host{wapp}}
+	var ui http.Handler = &web.UI{Core: a.Core, Assets: assets(), Host: host{wapp}, Voice: &voice.Listener{Bin: listenBin(), Emit: func(h voice.Heard) { wapp.Event.Emit("kkbots:voice", h) }}}
 	handler.Store(&ui)
 
 	// macOS 上没有编辑菜单的话，输入框里不能复制粘贴。
@@ -228,4 +230,13 @@ func waiting(cards []core.PendingCard) int {
 		}
 	}
 	return n
+}
+
+// listenBin 是和应用放在一起的语音助手，打包 macOS 版时编出来。
+func listenBin() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), "kkbots-listen")
 }

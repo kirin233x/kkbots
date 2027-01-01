@@ -53,6 +53,10 @@ jobs:
           KKBOTS_E2E=codex go test -count=1 -timeout 8m ./e2e/
           KKBOTS_E2E=antigravity ANTIGRAVITY="$RUNNER_TEMP/agy/agy" go test -count=1 -timeout 8m ./e2e/
       - run: scripts/build-mac.sh
+      - name: 语音助手能跑（没有麦克风权限，只做自检）
+        run: |
+          test -x build/out/kkbots.app/Contents/MacOS/kkbots-listen
+          build/out/kkbots.app/Contents/MacOS/kkbots-listen --check | tee /dev/stderr | grep -q '"ok":true'
       - name: 启动应用并截图
         run: |
           mkdir -p shots
