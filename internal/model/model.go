@@ -108,24 +108,27 @@ const (
 
 // Task 是一件要花时间或要改东西的事。
 type Task struct {
-	ID       string     `json:"id"`
-	Num      int        `json:"num"`
-	ChatID   string     `json:"chatId"`
-	Title    string     `json:"title"`
-	Detail   string     `json:"detail"`
-	Assignee string     `json:"assignee"`
-	Creator  string     `json:"creator"` // "user" 或 bot id
-	Status   TaskStatus `json:"status"`
-	RootID   string     `json:"rootId"`
-	Result   string     `json:"result"`
-	Note     string     `json:"note"`
-	Session  string     `json:"session"` // 会话键
-	LastRun  string     `json:"lastRun,omitempty"`
-	Changed  bool       `json:"changed"` // 改过东西，必须用户验收
-	Auto     bool       `json:"auto"`    // 应用自动建的
-	Reported bool       `json:"reported"`
-	Created  time.Time  `json:"created"`
-	Updated  time.Time  `json:"updated"`
+	Merged      []Task     `json:"merged,omitempty"`
+	ParentID    string     `json:"parentId,omitempty"`
+	ChildStatus TaskStatus `json:"childStatus,omitempty"` // 只在界面快照中计算
+	ID          string     `json:"id"`
+	Num         int        `json:"num"`
+	ChatID      string     `json:"chatId"`
+	Title       string     `json:"title"`
+	Detail      string     `json:"detail"`
+	Assignee    string     `json:"assignee"`
+	Creator     string     `json:"creator"` // "user" 或 bot id
+	Status      TaskStatus `json:"status"`
+	RootID      string     `json:"rootId"`
+	Result      string     `json:"result"`
+	Note        string     `json:"note"`
+	Session     string     `json:"session"` // 会话键
+	LastRun     string     `json:"lastRun,omitempty"`
+	Changed     bool       `json:"changed"` // 改过东西，必须用户验收
+	Auto        bool       `json:"auto"`    // 应用自动建的
+	Reported    bool       `json:"reported"`
+	Created     time.Time  `json:"created"`
+	Updated     time.Time  `json:"updated"`
 }
 
 // RunKind 是叫醒的原因。
@@ -154,23 +157,25 @@ const (
 
 // Run 是让一个 bot 干一次活。同一个 ID 只执行一次。
 type Run struct {
-	ID       string    `json:"id"`
-	BotID    string    `json:"botId"`
-	ChatID   string    `json:"chatId"`
-	TaskID   string    `json:"taskId,omitempty"`
-	RootID   string    `json:"rootId"`
-	Trigger  string    `json:"trigger,omitempty"` // 触发它的消息 id
-	Kind     RunKind   `json:"kind"`
-	Status   RunStatus `json:"status"`
-	Note     string    `json:"note,omitempty"` // 给 bot 的附加说明
-	Attempt  int       `json:"attempt,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Activity string    `json:"activity,omitempty"` // 正在做什么，一行
-	Changed  bool      `json:"changed,omitempty"`
-	Order    int64     `json:"order"`
-	Created  time.Time `json:"created"`
-	Started  time.Time `json:"started,omitzero"`
-	Ended    time.Time `json:"ended,omitzero"`
+	Following []string  `json:"following,omitempty"` // 本次追问要跟进的执行者
+	Watcher   string    `json:"watcher,omitempty"`
+	ID        string    `json:"id"`
+	BotID     string    `json:"botId"`
+	ChatID    string    `json:"chatId"`
+	TaskID    string    `json:"taskId,omitempty"`
+	RootID    string    `json:"rootId"`
+	Trigger   string    `json:"trigger,omitempty"` // 触发它的消息 id
+	Kind      RunKind   `json:"kind"`
+	Status    RunStatus `json:"status"`
+	Note      string    `json:"note,omitempty"` // 给 bot 的附加说明
+	Attempt   int       `json:"attempt,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	Activity  string    `json:"activity,omitempty"` // 正在做什么，一行
+	Changed   bool      `json:"changed,omitempty"`
+	Order     int64     `json:"order"`
+	Created   time.Time `json:"created"`
+	Started   time.Time `json:"started,omitzero"`
+	Ended     time.Time `json:"ended,omitzero"`
 }
 
 // Root 记一条用户消息引出的连锁。

@@ -1,9 +1,34 @@
 // 通用小部件。
 import { html, useLayoutEffect, useEffect, useRef, useState } from '../vendor/preact-htm.js'
-import { store, set } from './store.js'
+import { copy } from './api.js'
+import { store, set, toast } from './store.js'
 import { Glide, Items, Presence, lastPress, useAutoHeight } from './motion.js'
 
+export function CopyButton({ text, label = '复制' }) {
+  const [done, setDone] = useState(false)
+  const timer = useRef()
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const click = async () => {
+    try {
+      await copy(text)
+      clearTimeout(timer.current)
+      setDone(true)
+      timer.current = setTimeout(() => setDone(false), 1500)
+    } catch {
+      setDone(false)
+      toast('复制失败，请选中文字后手动复制')
+    }
+  }
+  if (!store.display.copy) return null
+  const hint = done ? '已复制' : label
+  return html`<button type="button" class=${done ? 'copy-icon copied' : 'copy-icon'} onClick=${click} aria-label=${hint} data-tip=${hint}>
+    <${Icon} name=${done ? 'check' : 'copy'} size=${16}/>
+  </button>`
+}
+
 const paths = {
+  steps: 'M6 7v3m0 4v3M4 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M12 5h8M12 12h6M12 19h8',
+  copy: 'M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2',
   plus: 'M12 5.5v13M5.500 12h13',
   close: 'M7 7l10 10M17 7L7 17',
   up: 'M12 19V5.500M6 11.500l6-6 6 6',

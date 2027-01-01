@@ -8,6 +8,7 @@ const saved = key => {
 const save = (key, value) => localStorage.setItem('kkbots:' + key, JSON.stringify(value))
 
 export const store = {
+  display: { time: true, copy: true, process: true, ...saved('display') },
   ready: false,
   online: true,
   host: false,
@@ -54,6 +55,7 @@ export function useStore() {
 
 export function set(patch) {
   Object.assign(store, patch)
+  if ('display' in patch) save('display', patch.display)
   if ('chat' in patch) save('chat', patch.chat)
   if ('panel' in patch) save('panel', patch.panel)
   if ('folded' in patch) save('folded', patch.folded)

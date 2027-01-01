@@ -11,7 +11,7 @@ const done = {
   proposal: { yes: '已写入通识', no: '没有写入' },
   limit: { yes: '已放行', no: '已停在这里' },
   timeout: { yes: '接着做了', no: '先放着' },
-  review: { yes: '已通过', no: '已打回' },
+  review: { yes: '已通过', no: '已打回', merged: '已合并至' },
 }
 
 const label = { permission: '需要你点头', question: '想问你', proposal: '想写进通识', limit: '先停一下', timeout: '没做完', review: '等你验收' }
@@ -89,7 +89,8 @@ export function Card({ m, inChat, near }) {
       actions = rejecting ? html`<${Reply} focus=${true} placeholder="哪里不行？会带着这句话接着改" action="打回" danger=${true} busy=${busy} onSend=${t => answer(false, t)} onCancel=${() => setRejecting(false)}/>` : html`
         <button class="primary" disabled=${busy} onClick=${() => answer(true)}>通过</button>
         <button disabled=${busy} onClick=${() => setRejecting(true)}>打回</button>
-        ${task && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: task.lastRun } })}>看过程</button>`}`
+        ${task?.merged?.length > 0 && inChat && html`<button class="quiet" onClick=${() => set({panel:'tasks',task:task.id})}>合并记录 (${task.merged.length})</button>`}
+        ${task && store.display.process && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: task.lastRun } })}>看过程</button>`}`
       break
     }
   }

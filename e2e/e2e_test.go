@@ -484,3 +484,30 @@ func TestCodexGuard(t *testing.T) {
 		t.Fatal("没有说明为什么不开工")
 	}
 }
+
+// 用临时工作区里的标记文件同步，确保补充消息到达时工具还在运行。
+func TestMidTurnFollowup(t *testing.T) {
+	if os.Getenv("KKBOTS_E2E") != "claude" && os.Getenv("KKBOTS_E2E") != "codex" {
+		t.Skip("需要支持插入的后端")
+	}
+	a, fake, _ := setup(t)
+	chat := a.dm("开发")
+	send := func(s string) { a.must("send", map[string]any{"chatId": chat, "text": s}, nil) }
+	send(cmd("touch followup-ready; sleep 3; echo done"))
+	a.wait("开始工具调用", func() bool { _, err := os.Stat(filepath.Join(a.work, "followup-ready")); return err == nil })
+	mark := fake.Mark()
+	send("补充内容 marker-527")
+	a.idle()
+	if !strings.Contains(fake.Since(mark), "marker-527") {
+		t.Fatal("补充没有送到模型")
+	}
+	var replies int
+	for _, m := range a.messages(chat) {
+		if m.Sender != "user" && m.Kind == "text" {
+			replies++
+		}
+	}
+	if replies != 1 {
+		t.Fatalf("期望只回复一次，实际 %d", replies)
+	}
+}

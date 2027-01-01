@@ -42,6 +42,14 @@ function Task({ t, open, onToggle }) {
         ${t.lastRun && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: t.lastRun, live: !!live } })}>过程</button>`}
         <button class="quiet" onClick=${remove}>删除</button>
       </div>`}
+      ${t.merged?.map((old,i) => html`<details key=${old.id || i} class="task-archive">
+        <summary>${old.num ? '已合并 #' + old.num : '补充结果'} · ${old.title}</summary>
+        <p class="muted">${old.creator === 'user' ? '你' : name(old.creator)} · ${time(old.created)}</p>
+        ${old.detail && html`<p>${old.detail}</p>`}
+        ${old.note && html`<p>${old.note}</p>`}
+        ${old.result && html`<${Markdown} text=${old.result}/>`}
+        ${old.lastRun && html`<button class="link" onClick=${() => set({modal:{type:'log',runId:old.lastRun}})}>查看原执行过程</button>`}
+      </details>`)}
       <p class="faint">#${t.num}　${t.creator === 'user' ? '你' : name(t.creator)}建于 ${time(t.created)}</p>
     </div>`}
   </div>`

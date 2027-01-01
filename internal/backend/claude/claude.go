@@ -138,6 +138,7 @@ func (b *Backend) args(req backend.Request, bin string) []string {
 }
 
 type run struct {
+	follow   <-chan backend.Followup
 	ctx      context.Context
 	p        *proc.Proc
 	obs      backend.Observer
@@ -157,15 +158,17 @@ func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Obse
 	if err != nil {
 		return backend.Result{}, fmt.Errorf("启动 Claude Code 失败: %w", err)
 	}
-	r := &run{ctx: ctx, p: p, obs: obs, auto: req.Auto, verdicts: map[string]policy.Verdict{}}
+	r := &run{follow: req.Followups, ctx: ctx, p: p, obs: obs, auto: req.Auto, verdicts: map[string]policy.Verdict{}}
 	defer func() {
 		p.Stop()
 		r.wg.Wait()
 	}()
 
 	hooks := map[string]any{"PreToolUse": []any{map[string]any{"matcher": nil, "hookCallbackIds": []string{"guard"}}}}
-	_ = p.Send(map[string]any{"type": "control_request", "request_id": "init",
-		"request": map[string]any{"subtype": "initialize", "hooks": hooks}})
+	if req.Followups != nil {
+		hooks["PostToolUse"] = []any{map[string]any{"matcher": nil, "hookCallbackIds": []string{"followup"}}}
+	}
+	_ = p.Send(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize", "hooks": hooks}})
 	_ = p.Send(map[string]any{"type": "user", "parent_tool_use_id": nil, "session_id": req.SessionID,
 		"message": map[string]any{"role": "user", "content": req.Prompt}})
 
@@ -275,8 +278,8 @@ func call(tool string, input map[string]any) policy.Call {
 	return c
 }
 
-func (r *run) reply(id string, body map[string]any) {
-	_ = r.p.Send(map[string]any{"type": "control_response",
+func (r *run) reply(id string, body map[string]any) error {
+	return r.p.Send(map[string]any{"type": "control_response",
 		"response": map[string]any{"subtype": "success", "request_id": id, "response": body}})
 }
 
@@ -285,6 +288,25 @@ func (r *run) control(m proc.Msg) {
 	q, _ := m["request"].(map[string]any)
 	switch proc.Str(q, "subtype") {
 	case "hook_callback":
+		if proc.Str(q, "callback_id") == "followup" || proc.Str(q, "input", "hook_event_name") == "PostToolUse" {
+			var pending []backend.Followup
+			var lines []string
+			for n := len(r.follow); n > 0; n-- {
+				f := <-r.follow
+				pending = append(pending, f)
+				lines = append(lines, f.Text)
+			}
+			body := map[string]any{}
+			if len(lines) > 0 {
+				body["hookSpecificOutput"] = map[string]any{"hookEventName": "PostToolUse", "additionalContext": strings.Join(lines, "\n")}
+			}
+			if r.reply(id, body) == nil {
+				for _, f := range pending {
+					f.Accept()
+				}
+			}
+			return
+		}
 		tool := proc.Str(q, "input", "tool_name")
 		input, _ := proc.Get(q, "input", "tool_input").(map[string]any)
 		v := r.obs.Check(call(tool, input))

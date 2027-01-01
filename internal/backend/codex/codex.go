@@ -234,7 +234,7 @@ func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Obse
 		return none, err
 	}
 	s.turn = proc.Str(r, "turn", "id")
-	return s.wait()
+	return s.wait(req.Followups)
 }
 
 func writable(req backend.Request) []any {
@@ -276,9 +276,18 @@ func (s *session) call(method string, params any) (proc.Msg, error) {
 }
 
 // wait 等这一轮结束。时限由应用的任务超时管。
-func (s *session) wait() (backend.Result, error) {
+func (s *session) wait(follow <-chan backend.Followup) (backend.Result, error) {
 	for s.ended == nil {
 		select {
+		case f := <-follow:
+			if s.turn != "" {
+				_, err := s.call("turn/steer", map[string]any{"threadId": s.thread, "expectedTurnId": s.turn, "input": []any{map[string]any{"type": "text", "text": f.Text}}})
+				if err == nil {
+					f.Accept()
+				} else {
+					follow = nil
+				}
+			}
 		case <-s.ctx.Done():
 			// 只中断的话，正在跑的命令会跑完；调用方随后会结束进程。
 			_ = s.p.Send(map[string]any{"id": -1, "method": "turn/interrupt", "params": map[string]any{"threadId": s.thread, "turnId": s.turn}})

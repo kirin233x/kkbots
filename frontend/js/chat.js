@@ -1,18 +1,17 @@
 import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
 import { store, set, act, bot, name, loadEarlier } from './store.js'
-import { Icon, confirm, time } from './ui.js'
+import { Icon, confirm, time, CopyButton } from './ui.js'
 import { Markdown, mentions } from './markdown.js'
 import { Card } from './cards.js'
 import { Composer } from './composer.js'
 import { chatStatus } from './sidebar.js'
 import { Avatar, moodOf } from './shape.js'
 import { Presence, Roll, animate, calm, ease } from './motion.js'
-import { copy } from './api.js'
 import { brainText, useCatalog } from './brain.js'
 import { StateTag, dispatchOf, moodText, plain, taskState } from './status.js'
 
 function Header({ c }) {
-  const open = store.state.tasks.filter(t => t.chatId === c.id && t.status !== 'done').length
+  const open = store.state.tasks.filter(t => t.chatId === c.id && taskState(t).key !== 'done').length
   const b = c.kind === 'dm' && bot(c.members[0])
   useCatalog(b?.backend, !!b?.model)
   const newTopic = async () => {
@@ -34,11 +33,6 @@ function Header({ c }) {
 
 // Unfold 只在侧栏收起（或窗口很窄）时出现。
 export const Unfold = () => html`<button class="tool unfold" data-tip="打开侧栏（⌘\\）" aria-label="打开侧栏" onClick=${() => set(innerWidth <= 760 ? { sidebar: true, panel: null } : store.folded ? { folded: false } : { panel: null })}><${Icon} name="side"/></button>`
-
-function CopyButton({ text }) {
-  const [ok, setOk] = useState(false)
-  return html`<button onClick=${async () => { await copy(text); setOk(true); setTimeout(() => setOk(false), 1500) }}><${Roll} text=${ok ? '已复制' : '复制'}/></button>`
-}
 
 // Stream 把一批批到的字匀速放出来。写完以后换成普通文字。
 function Stream({ text, live, names, fromStart }) {
@@ -125,8 +119,7 @@ function Mine({ m, names, isNew }) {
     ], 640, ease.glide)
   }, [])
   return html`<div class=${'turn mine' + (isNew && !store.launch ? ' new' : '')} id=${m.id}>
-    <div class="bubble" ref=${el}><${Markdown} text=${m.text} names=${names}/></div>
-    <div class="turn-tools"><span>${time(m.created)}</span><${CopyButton} text=${m.text}/></div>
+    <div class="bubble" ref=${el} title=${store.display.time ? time(m.created) : undefined}><${Markdown} text=${m.text} names=${names}/></div>
   </div>`
 }
 
@@ -137,7 +130,14 @@ function Dispatch({ items, head, isNew, chatId }) {
   const states = items.map(x => x.task && taskState(x.task))
   const count = tone => states.filter(s => s?.tone === tone).length
   const total = items.length
-  const sum = count('ask') ? ['ask', `${count('ask')} 件等你`] : count('ok') === total ? ['ok', '都完成了'] : [count('run') ? 'run' : '', count('ok') ? `完成 ${count('ok')}/${total}` : count('run') ? `${count('run')} 件进行中` : '还没开始']
+  const active = states.filter(Boolean)
+  const stopped = active.filter(s => s.text === '已停止').length
+  const sum = count('ask') ? ['ask', `${count('ask')} 件等你`]
+    : count('run') ? ['run', `${count('run')} 件进行中 · 完成 ${count('ok')}/${active.length}`]
+    : !active.length ? ['', '已删除']
+    : count('ok') === active.length ? ['ok', '都完成了']
+    : stopped ? ['', `${stopped} 件已停止`]
+    : ['', `完成 ${count('ok')}/${active.length}`]
   return html`<div class=${'turn theirs sheet-turn' + (head ? ' head' : '') + (isNew ? ' new' : '')}>
     <div class="face">${head && !mine && bot(creator) && html`<${Avatar} id=${creator} size=${28} mood=${moodOf(creator, chatId)} live=${true}/>`}</div>
     <div class="say">
@@ -157,6 +157,12 @@ function Dispatch({ items, head, isNew, chatId }) {
   </div>`
 }
 
+function LogButton({ runId, live = false }) {
+  if (!store.display.process) return null
+  return html`<button type="button" class="log-icon" aria-label="查看执行过程" data-tip="查看执行过程"
+    onClick=${() => set({ modal: { type: 'log', runId, live } })}><${Icon} name="steps" size=${16}/></button>`
+}
+
 function Theirs({ m, run, head, names, isNew, near }) {
   const id = run ? run.botId : m.sender
   const s = run && store.streams[run.id]
@@ -165,22 +171,23 @@ function Theirs({ m, run, head, names, isNew, near }) {
   const asking = m?.card?.status === 'pending' && m.kind === 'permission'
   const mood = run ? moodOf(id, run.chatId) : asking ? 'wait' : 'idle'
   const blocked = mood === 'wait'
-  const activity = blocked ? '等你点头' : plain(s?.activity || run?.activity) || '在想'
+  const activity = blocked ? '等你点头' : (store.display.process && plain(s?.activity || run?.activity)) || (text ? '' : '已收到，正在处理…')
   // 授权卡片已经在上面说清楚了。
   if (blocked && run && !head && !text) return null
   return html`<div class=${'turn theirs' + (head ? ' head' : '') + (isNew ? ' new' : '') + (run ? ' live' : '')} id=${m?.id} aria-busy=${!!run}>
     <div class="face">${head && html`<${Avatar} id=${id} size=${28} mood=${mood} live=${!!run || asking}/>`}</div>
     <div class="say">
-      ${head && html`<div class="who"><b>${name(id)}</b>${run ? html`<span class="sr">${moodText[mood]}</span>` : html`<time>${time(m.created)}</time>`}</div>`}
+      ${head && html`<div class="who"><b>${name(id)}</b>${run ? html`<span class="sr">${moodText[mood]}</span>` : store.display.time && html`<time>${time(m.created)}</time>`}</div>`}
       ${m?.card ? html`<${Card} m=${m} inChat=${true} near=${near}/>` : html`<${Stream} text=${text} live=${!!run} names=${names} fromStart=${isNew}/>`}
-      ${run && !text && html`<div class=${'doing' + (blocked ? ' blocked' : '')}><${Roll} text=${activity}/></div>`}
+      ${run && activity && html`<div class=${'doing' + (blocked ? ' blocked' : '')}><${Roll} text=${activity}/></div>`}
       ${run ? html`<div class="turn-tools">
-          <button onClick=${() => set({ modal: { type: 'log', runId: run.id, live: true } })}>过程</button>
+          ${text && html`<${CopyButton} text=${text} label="复制当前回复"/>`}
+          <${LogButton} runId=${run.id} live=${true}/>
           ${task && html`<button onClick=${() => act('stopTask', { id: task.id })}>停下</button>`}
         </div>`
-        : !m.card && html`<div class="turn-tools"><${CopyButton} text=${m.text}/>
-          ${m.runId && html`<button onClick=${() => set({ modal: { type: 'log', runId: m.runId } })}>过程</button>`}
-          ${!head && html`<span>${time(m.created)}</span>`}</div>`}
+        : !m.card && html`<div class="turn-tools"><${CopyButton} text=${m.text} label="复制回复"/>
+          ${m.runId && html`<${LogButton} runId=${m.runId}/>`}
+          ${!head && store.display.time && html`<span>${time(m.created)}</span>`}</div>`}
     </div>
   </div>`
 }
@@ -241,7 +248,7 @@ function Messages({ c }) {
   const queued = runs.filter(r => r.status === 'queued')
   const names = [...c.members.map(name), '所有人']
   // 成员改名、换样子时消息要跟着重画。
-  const look = store.state.bots.map(b => [b.id, b.name, b.color, b.avatar].join()).join() + names.join()
+  const look = store.state.bots.map(b => [b.id, b.name, b.color, b.avatar].join()).join() + names.join() + JSON.stringify(store.display)
 
   // 打开会话时已经有的消息不播进场。
   if (!known.current && list) known.current = new Set([...list.map(m => m.id), ...running.map(r => r.id), ...list.map(m => m.runId)])
@@ -261,10 +268,42 @@ function Messages({ c }) {
     }
     chase.current = requestAnimationFrame(step)
   }
+  // 翻历史时记住视口上沿的消息，侧栏开合后仍从这里读。
+  const top = useRef(0)
+  const anchor = useRef(null)
+  const remember = () => {
+    anchor.current = null
+    if (stick.current) return
+    const rows = column.current.children
+    const y = box.current.getBoundingClientRect().top
+    let lo = 0, hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (rows[mid].getBoundingClientRect().bottom <= y) lo = mid + 1
+      else hi = mid
+    }
+    const row = rows[lo]
+    if (row) anchor.current = { row, offset: row.getBoundingClientRect().top - y }
+  }
   const loaded = !!list
   useLayoutEffect(() => { box.current.scrollTop = box.current.scrollHeight }, [loaded])
+  const width = useRef(0)
+  const resize = () => {
+    const el = box.current
+    if (width.current === el.clientWidth) return follow()
+    // 换行造成的高度变化要在绘制前校正，不走新消息的追赶动画。
+    width.current = el.clientWidth
+    const saved = anchor.current
+    if (stick.current) el.scrollTop = el.scrollHeight
+    else if (saved && el.contains(saved.row)) {
+      el.scrollTop += saved.row.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset
+    }
+    top.current = el.scrollTop
+    remember()
+  }
+  useLayoutEffect(resize, [!!store.panel, store.folded])
   useEffect(() => {
-    const ro = new ResizeObserver(follow)
+    const ro = new ResizeObserver(resize)
     ro.observe(column.current)
     ro.observe(box.current)
     const sent = () => { stick.current = true; follow() }
@@ -277,13 +316,13 @@ function Messages({ c }) {
     box.current.scrollTop = box.current.scrollHeight - before.current.from
     before.current = null
   })
-  const top = useRef(0)
   const scroll = () => {
     const el = box.current
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight
     if (gap < 40) stick.current = true
     else if (el.scrollTop < top.current - 1) stick.current = false
     top.current = el.scrollTop
+    remember()
     setBelow(!stick.current && gap > 200)
   }
   const earlier = async () => {
@@ -335,12 +374,15 @@ function Messages({ c }) {
   const waiting = queued.filter(r => !covered(r))
 
   return html`<div class="scroller">
-    <div class="messages" ref=${box} onScroll=${scroll} onWheel=${e => { if (e.deltaY < 0) stick.current = false }}>
+    <div class="messages" ref=${box} onMouseDown=${e => {
+      // WebKit 在空白处双击会把相邻段落到容器底部一起选中。
+      if (e.detail >= 2 && !e.target.closest('.md, .card, input, textarea, button, a')) e.preventDefault()
+    }} onScroll=${scroll} onWheel=${e => { if (e.deltaY < 0) stick.current = false }}>
       <div class="column" ref=${column} role="log" aria-label="消息">
         ${store.more[c.id] && html`<button class="earlier" onClick=${earlier}>更早的消息</button>`}
         ${rows.map(r => r.sheet ? html`<${Dispatch} key=${r.key} items=${r.sheet.items} head=${r.head} isNew=${r.isNew} chatId=${c.id}/>` : r)}
         <${Presence}>${waiting.length > 0 && html`<div class="queue">${waiting.map(r => html`<${Avatar} key=${r.id} id=${r.botId} size=${20} mood="sleep"/>`)}
-          <span>${[...new Set(waiting.map(r => name(r.botId)))].join('、')}在排队</span></div>`}</${Presence}>
+          <span>${[...new Set(waiting.map(r => name(r.botId)))].join('、')}${waiting.some(r => !r.taskId) ? ' · 已收到，等待对话轮次' : ' · 等待任务开始'}</span></div>`}</${Presence}>
       </div>
     </div>
     <${Presence}>${below && html`<button class="to-bottom" aria-label="回到最新" title="回到最新" onClick=${() => { stick.current = true; follow() }}><${Icon} name="down" size=${16}/></button>`}</${Presence}>

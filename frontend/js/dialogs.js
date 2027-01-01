@@ -89,23 +89,41 @@ function Settings() {
   const s = store.state.settings
   const put = patch => act('saveSettings', { settings: { ...store.state.settings, ...patch } })
   const line = key => ({ defaultValue: s[key], onBlur: e => e.target.value !== s[key] && put({ [key]: e.target.value }), onKeyDown: e => e.key === 'Enter' && e.target.blur() })
-  return html`<${Modal} title="设置" onClose=${close} size="wide">
-    <div class="rows">
-      <label class="set"><span>怎么称呼你</span><input class="bare" ...${line('userName')}/></label>
-      <div class="set"><span>外观</span><${Segments} label="外观" value=${s.theme || 'system'} onChange=${theme => put({ theme })} options=${[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']]}/></div>
-      <div class="set"><span>系统通知<small>要你决定、做完了、出错了</small></span><${Toggle} label="系统通知" on=${s.notify} onChange=${notify => put({ notify })}/></div>
-    </div>
-    <div class="rows">
-      <div class="set"><span>放手程度<small>${s.permissionMode === 'auto' ? '后端判断能不能直接做，拿不准的问你' : '都直接做；删外部文件、推送、sudo、外发密钥仍要你点头'}</small></span><${Segments} label="放手程度" value=${s.permissionMode} onChange=${permissionMode => put({ permissionMode })} options=${[['auto', '自动判断'], ['all', '完全放行']]}/></div>
-      <div class="set"><span>互相点名上限<small>到了就停下来问你</small></span><${Stepper} label="互相点名上限" value=${s.chainLimit} max=${100} onChange=${chainLimit => put({ chainLimit })}/></div>
-      <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>
-      <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
-    </div>
-    <div class="rows">
-      ${store.state.backends.map(b => html`<label class="set" key=${b.id}><span>${b.name}<small>${b.found ? '已找到' : '本机没找到'}</small></span><input class="bare" placeholder="自动查找" aria-label=${b.name + ' 路径'} defaultValue=${s.paths?.[b.id] || ''}
-        onBlur=${e => { const v = e.target.value.trim(); if (v !== (s.paths?.[b.id] || '')) { delete store.catalogs[b.id]; put({ paths: { ...s.paths, [b.id]: v } }) } }} onKeyDown=${e => e.key === 'Enter' && e.target.blur()}/></label>`)}
-    </div>
-    <p class="faint">数据在 <span class="path">${store.state.dataDir}</span>${store.host ? html`　<button class="link" onClick=${() => act('reveal', {})}>打开</button>` : ''}<br/>网关地址和密钥从环境变量读取，应用不保存。</p>
+  const pages = [['通用', 'gear'], ['聊天', 'group'], ['任务与权限', 'tasks'], ['后端与数据', 'inbox']]
+  const [page, selectPage] = useState('通用')
+  return html`<${Modal} title="设置" onClose=${close} size="preferences" bare>
+    <nav aria-label="设置分类">
+      <h2>设置</h2>
+      ${pages.map(([label, icon]) => html`<button key=${label} aria-current=${page === label ? 'page' : undefined}
+        onClick=${() => selectPage(label)}><${Icon} name=${icon} size=${18}/>${label}</button>`)}
+    </nav>
+    <section>
+      <header><h2>${page}</h2><button class="tool" onClick=${close} aria-label="关闭"><${Icon} name="close"/></button></header>
+      <div class="preferences-page" key=${page}>
+        ${page === '通用' && html`<div class="rows">
+          <label class="set"><span>怎么称呼你</span><input class="bare" ...${line('userName')}/></label>
+          <div class="set"><span>外观</span><${Segments} label="外观" value=${s.theme || 'system'} onChange=${theme => put({ theme })} options=${[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']]}/></div>
+          <div class="set"><span>系统通知<small>要你决定、做完了、出错了</small></span><${Toggle} label="系统通知" on=${s.notify} onChange=${notify => put({ notify })}/></div>
+        </div>`}
+        ${page === '聊天' && html`<div class="rows">
+          <h3 class="display-title">展示</h3>
+          ${[['time','展示时间'], ['copy','展示复制按钮'], ['process','展示思考过程']].map(([key,label]) => html`<div class="set" key=${key}>
+            <span>${label}</span><${Toggle} label=${label} on=${store.display[key]} onChange=${v => set({ display: { ...store.display, [key]: v } })}/>
+          </div>`)}
+        </div>`}
+        ${page === '任务与权限' && html`<div class="rows">
+          <div class="set"><span>放手程度<small>${s.permissionMode === 'auto' ? '后端判断能不能直接做，拿不准的问你' : '都直接做；删外部文件、推送、sudo、外发密钥仍要你点头'}</small></span><${Segments} label="放手程度" value=${s.permissionMode} onChange=${permissionMode => put({ permissionMode })} options=${[['auto', '自动判断'], ['all', '完全放行']]}/></div>
+          <div class="set"><span>互相点名上限<small>到了就停下来问你</small></span><${Stepper} label="互相点名上限" value=${s.chainLimit} max=${100} onChange=${chainLimit => put({ chainLimit })}/></div>
+          <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>
+          <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
+        </div>`}
+        ${page === '后端与数据' && html`<div class="rows">
+          ${store.state.backends.map(b => html`<label class="set" key=${b.id}><span>${b.name}<small>${b.found ? '已找到' : '本机没找到'}</small></span><input class="bare" placeholder="自动查找" aria-label=${b.name + ' 路径'} defaultValue=${s.paths?.[b.id] || ''}
+            onBlur=${e => { const v = e.target.value.trim(); if (v !== (s.paths?.[b.id] || '')) { delete store.catalogs[b.id]; put({ paths: { ...s.paths, [b.id]: v } }) } }} onKeyDown=${e => e.key === 'Enter' && e.target.blur()}/></label>`)}
+        </div>
+        <p class="faint">数据在 <span class="path">${store.state.dataDir}</span>${store.host ? html`　<button class="link" onClick=${() => act('reveal', {})}>打开</button>` : ''}<br/>网关地址和密钥从环境变量读取，应用不保存。</p>`}
+      </div>
+    </section>
   </${Modal}>`
 }
 
@@ -136,13 +154,34 @@ function Log({ runId, live }) {
     read()
     return () => { gone = true; clearTimeout(timer) }
   }, [runId, running])
-  useEffect(() => { if (live && box.current) box.current.scrollTop = box.current.scrollHeight }, [lines])
-  return html`<${Modal} title=${running ? '正在做' : '做的过程'} onClose=${close} size="wide">
-    <div class="log" ref=${box}>
-      ${lines === null ? null : !lines.length ? html`<p class="muted">没有记录。</p>` : lines.map((l, i) => {
-        const [head, ...rest] = l.split('\n')
-        return rest.length ? html`<details key=${i}><summary>${head}</summary><pre>${rest.join('\n')}</pre></details>` : html`<p key=${i}>${head}</p>`
-      })}
+  const follow = useRef(true)
+  useEffect(() => {
+    if (live && follow.current && box.current) box.current.scrollTop = box.current.scrollHeight
+  }, [lines, live])
+  const steps = []
+  for (const line of lines || []) {
+    const result = line.startsWith('结果 ')
+    if (result && steps.at(-1)?.tool && !steps.at(-1).output) {
+      steps.at(-1).output = line.slice(3)
+      continue
+    }
+    const prompt = line.startsWith('提示词\n')
+    const error = /^(出错|用户拒绝)/.test(line) || line.includes('（已拒绝')
+    const command = line.startsWith('运行命令 ')
+    const title = prompt ? '对话上下文' : error ? '异常或拒绝' : result ? '工具输出' : command ? '执行命令' : line.split('\n')[0].slice(0, 50)
+    steps.push({ title, error, tool: !prompt && !result && !error, body: prompt ? line.slice(4) : command ? line.slice(5) : line })
+  }
+  return html`<${Modal} title="执行过程" onClose=${close} size="wide">
+    <div class="log-summary">${running ? '进行中' : '已结束'} · ${steps.length} 条记录</div>
+    <div class="log" ref=${box} onScroll=${e => {
+      const el = e.currentTarget
+      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32
+    }}>
+      ${lines === null ? '加载中…' : !lines.length ? (running ? '等待第一步…' : '没有记录。') : steps.map((step,i) => html`<details key=${i} class=${step.error ? 'problem' : ''}>
+        <summary><b>${i+1}</b>${step.title}${step.title === '执行命令' && html`<code>${step.body.split('\n')[0]}</code>`}</summary>
+        <pre>${step.body}</pre>
+        ${step.output && html`<strong>输出</strong><pre>${step.output}</pre>`}
+      </details>`)}
     </div>
   </${Modal}>`
 }

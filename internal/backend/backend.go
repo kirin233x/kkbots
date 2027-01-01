@@ -13,7 +13,13 @@ import (
 )
 
 // Request 是一次叫醒要做的事。
+// Followup is offered only after the user message and its fallback turn are durable.
+type Followup struct {
+	Text   string
+	Accept func()
+}
 type Request struct {
+	Followups    <-chan Followup
 	SessionID    string // 空表示新会话
 	Prompt       string
 	SystemPrompt string // 人格、记忆、群规则

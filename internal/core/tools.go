@@ -92,12 +92,22 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 			}
 			assignee = id
 		}
+		for _, id := range r.Following {
+			if assignee == id {
+				return "该成员已在处理原请求，已安排进展回报。请勿重复派活或催办。", nil
+			}
+		}
+		if existing := c.duplicate(chat.ID, assignee, title, in.Detail); existing != nil && existing.ParentID == r.TaskID {
+			a.woke[assignee] = true
+			return fmt.Sprintf("复用已有任务 #%d，不要再次派发或催办。", existing.Num), nil
+		}
 		for _, t := range c.tasks {
-			if t.RootID == r.RootID && t.Creator == bot.ID && t.Assignee == assignee && t.Title == title && t.Status != model.Done {
+			if t.ChatID == chat.ID && t.RootID == r.RootID && t.Creator == bot.ID && t.Assignee == assignee && t.Title == title && t.Status != model.Done {
 				return fmt.Sprintf("任务 #%d 已经建过了", t.Num), nil
 			}
 		}
 		t := c.newTask(b, chat.ID, clip(title, 80), strings.TrimSpace(in.Detail), assignee, bot.ID, r.RootID)
+		t.ParentID = r.TaskID
 		a.touched[t.ID], a.woke[assignee] = true, true
 		who := c.botName(assignee)
 		if assignee == bot.ID {
@@ -123,7 +133,11 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 			return "", errors.New("任务已经完成")
 		}
 		if in.Note != "" {
+			previous := t.Note
 			t.Note = clip(strings.TrimSpace(in.Note), 500)
+			if r.Watcher != "" && chat.Leader == r.Watcher && t.ID == r.TaskID && t.Note != previous && t.Note != "" && in.Status == "doing" {
+				c.wake(b, bot.ID, &model.Run{BotID: r.Watcher, ChatID: chat.ID, RootID: r.RootID, Kind: model.ReportRun, Note: fmt.Sprintf("任务 #%d 有新进展，请根据本群状态简短同步给用户，不再派活。", t.Num)})
+			}
 		}
 		switch in.Status {
 		case "", "doing":
@@ -142,6 +156,7 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		return "已更新", nil
 
 	case "list_tasks":
+		statuses := c.progressMap()
 		var list []*model.Task
 		for _, t := range c.tasks {
 			if t.ChatID == chat.ID {
@@ -151,7 +166,12 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		sort.Slice(list, func(i, j int) bool { return list[i].Num < list[j].Num })
 		var lines []string
 		for _, t := range list {
-			lines = append(lines, fmt.Sprintf("#%d [%s] %s（%s） %s", t.Num, t.Status, t.Title, c.botName(t.Assignee), t.Note))
+			lines = append(lines, fmt.Sprintf("#%d [%s] %s（%s） %s", t.Num, statuses[t.ID], t.Title, c.botName(t.Assignee), t.Note))
+		}
+		if chat.Kind == model.Group {
+			if live := c.liveChats(chat.ID, r.ID); live != "" {
+				lines = append(lines, live)
+			}
 		}
 		if len(lines) == 0 {
 			return "还没有任务", nil

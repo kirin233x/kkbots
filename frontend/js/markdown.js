@@ -1,7 +1,7 @@
 // 很小的 Markdown 渲染器。直接生成虚拟节点，不经过 innerHTML，内容里的标签只会原样显示。
-import { html, useState } from '../vendor/preact-htm.js'
-import { openExternal, copy } from './api.js'
-import { Roll } from './motion.js'
+import { html } from '../vendor/preact-htm.js'
+import { openExternal } from './api.js'
+import { CopyButton } from './ui.js'
 import { highlight } from './highlight.js'
 import { store } from './store.js'
 import { tint } from './shape.js'
@@ -52,14 +52,8 @@ function inline(text, names, fade) {
 }
 
 function CodeBlock({ code, lang }) {
-  const [done, setDone] = useState(false)
-  const click = async () => {
-    await copy(code)
-    setDone(true)
-    setTimeout(() => setDone(false), 1500)
-  }
   return html`<div class="code">
-    <div class="code-head"><span>${lang || 'text'}</span><button onClick=${click}><${Roll} text=${done ? '已复制' : '复制'}/></button></div>
+    <div class="code-head"><span>${lang || 'text'}</span><${CopyButton} text=${code} label="复制代码"/></div>
     <pre><code>${highlight(code, lang)}</code></pre>
   </div>`
 }

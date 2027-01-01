@@ -189,6 +189,7 @@ func (c *Core) Start() {
 	go c.tick()
 	c.do(func(b *batch) error {
 		c.recover(b)
+  c.reconcileTasks(b)
 		return nil
 	})
 }
@@ -504,8 +505,13 @@ func (c *Core) snapshot() State {
 		ch.Members = slices.Clone(v.Members)
 		s.Chats = append(s.Chats, ch)
 	}
+	statuses := c.progressMap()
 	for _, v := range c.tasks {
-		s.Tasks = append(s.Tasks, *v)
+		cp := *v
+		if status := statuses[v.ID]; status != v.Status {
+			cp.ChildStatus = status
+		}
+		s.Tasks = append(s.Tasks, cp)
 	}
 	for _, v := range c.runs {
 		if v.Status == model.Queued || v.Status == model.Running || v.Status == model.Held {

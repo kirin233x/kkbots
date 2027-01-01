@@ -34,6 +34,8 @@ type active struct {
 	cancel context.CancelCauseFunc
 	token  string
 	text   strings.Builder
+	parts  []string
+	follow chan backend.Followup
 	dirty  bool
 	doing  string
 	seq    int64 // 这次带给 bot 的最后一条消息
@@ -46,7 +48,7 @@ type active struct {
 }
 
 func (a *active) stream() Stream {
-	return Stream{RunID: a.runID, ChatID: a.chatID, BotID: a.botID, TaskID: a.taskID, Text: a.text.String(), Activity: a.doing}
+	return Stream{RunID: a.runID, ChatID: a.chatID, BotID: a.botID, TaskID: a.taskID, Text: a.visible(a.text.String()), Activity: a.doing}
 }
 
 // tick 每 100 毫秒合并推送一次流式输出，并累计任务用时。
@@ -221,8 +223,11 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 		b.put("task", task.ID, task)
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
-	a := &active{runID: r.ID, chatID: r.ChatID, botID: r.BotID, taskID: r.TaskID, cancel: cancel, token: newID("") + newID(""),
+	a := &active{follow: make(chan backend.Followup, 16), runID: r.ID, chatID: r.ChatID, botID: r.BotID, taskID: r.TaskID, cancel: cancel, token: newID("") + newID(""),
 		touched: map[string]bool{}, woke: map[string]bool{}}
+	for _, id := range r.Following {
+		a.woke[id] = true
+	}
 	c.active[r.ID] = a
 
 	key := c.sessionKey(r)
@@ -248,6 +253,7 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 			// 变量名不能带 TOKEN、KEY 之类的字样，有的后端会把它们从子进程里去掉。
 			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TICKET="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
 	}
+	req.Followups = a.follow
 	req.Binary = c.settings.Paths[bot.Backend]
 	c.wg.Add(1)
 	b.after = append(b.after, func() {
@@ -311,6 +317,7 @@ func (o *observer) Session(id string) {
 func (o *observer) Delta(text string) {
 	o.c.mu.Lock()
 	defer o.c.mu.Unlock()
+	o.a.doing = ""
 	o.a.text.WriteString(text)
 	o.a.dirty = true
 }
@@ -318,7 +325,13 @@ func (o *observer) Delta(text string) {
 func (o *observer) Reset() {
 	o.c.mu.Lock()
 	defer o.c.mu.Unlock()
+	if part := strings.TrimSpace(o.a.text.String()); part != "" && part != quiet {
+		o.a.parts = append(o.a.parts, part)
+	}
 	o.a.text.Reset()
+	if o.a.doing == "" {
+		o.a.doing = "正在处理…"
+	}
 	o.a.dirty = true
 }
 
@@ -472,6 +485,13 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 		default:
 			c.succeed(b, a, r, t, res)
 		}
+		if boss := r.Watcher; boss != "" && cause == nil && c.bots[boss] != nil && c.chats[r.ChatID] != nil && c.chats[r.ChatID].Leader == boss && (t == nil || t.Creator != boss) {
+			note := c.botName(r.BotID) + " 这轮已有回复。请根据最新群消息简短汇报进展，未验收的不要说完成，不要重复派活。"
+			if err != nil {
+				note = c.botName(r.BotID) + " 执行失败，请通知用户。"
+			}
+			c.wake(b, r.BotID, &model.Run{BotID: boss, ChatID: r.ChatID, RootID: r.RootID, Kind: model.ReportRun, Note: note})
+		}
 		return nil
 	})
 }
@@ -505,8 +525,8 @@ func (c *Core) succeed(b *batch, a *active, r *model.Run, t *model.Task, res bac
 	chat := c.chats[r.ChatID]
 	root := c.root(b, r.RootID, r.ChatID)
 
-	if text != "" {
-		m := c.message(r.ChatID, r.BotID, model.Text, text)
+	if text != "" || len(a.parts) > 0 {
+		m := c.message(r.ChatID, r.BotID, model.Text, a.visible(text))
 		m.RunID, m.RootID, m.TaskID = r.ID, r.RootID, r.TaskID
 		b.add = append(b.add, m)
 		// 回复里点名别人，就把对方叫起来。@所有人 不触发任何人。
@@ -534,7 +554,9 @@ func (c *Core) succeed(b *batch, a *active, r *model.Run, t *model.Task, res bac
 				c.setStatus(b, t, model.InCheck)
 			default:
 				c.setStatus(b, t, model.Done)
-				b.notifies = append(b.notifies, Notification{Kind: "done", Title: c.botName(r.BotID), Body: "做完了：" + t.Title, ChatID: r.ChatID})
+				if c.progressMap()[t.ID] == model.Done {
+					b.notifies = append(b.notifies, Notification{Kind: "done", Title: c.botName(r.BotID), Body: "做完了：" + t.Title, ChatID: r.ChatID})
+				}
 			}
 		} else if t.Status == model.Done && t.Changed {
 			c.setStatus(b, t, model.InCheck)
@@ -574,9 +596,24 @@ func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
 	if title == "" {
 		title = c.botName(r.BotID) + " 改动了东西"
 	}
+	match := c.duplicate(r.ChatID, r.BotID, title, "")
+	if match == nil {
+		match = c.trackedTask(&model.Task{Title: title, ChatID: r.ChatID, Assignee: r.BotID, Created: time.Now()}, r)
+	}
+	if t := match; t != nil && t.ParentID == "" && (t.Status == model.InCheck || t.Status == model.Doing || t.Status == model.Done) {
+		t.Changed = true
+		t.Merged = append(t.Merged, model.Task{Title: title, Creator: r.BotID, Result: clip(reply, 2000), LastRun: r.ID, Created: r.Started})
+		if t.Status == model.Done {
+			c.setStatus(b, t, model.InCheck)
+			c.reviewCard(b, r, t)
+		}
+		b.put("task", t.ID, t)
+		return
+	}
 	title = clip(strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), 60)
 	t := c.newTask(b, r.ChatID, title, "", r.BotID, r.BotID, r.RootID)
 	t.Auto, t.Changed, t.Result, t.Reported = true, true, clip(reply, 2000), true
+	t.LastRun = r.ID
 	t.Session = chatKey(r.ChatID, r.BotID)
 	c.setStatus(b, t, model.InCheck)
 	c.reviewCard(b, r, t)
@@ -596,6 +633,9 @@ func (c *Core) reviewCard(b *batch, r *model.Run, t *model.Task) {
 
 // report 在派出的任务都有结果后，叫派活的 bot 回来汇总。
 func (c *Core) report(b *batch, done *model.Task) {
+	if parent := c.tasks[done.ParentID]; parent != nil && parent.Status == model.Done {
+		c.report(b, parent)
+	}
 	boss := done.Creator
 	if c.bots[boss] == nil || boss == done.Assignee {
 		return
@@ -607,10 +647,11 @@ func (c *Core) report(b *batch, done *model.Task) {
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Num < list[j].Num })
+	statuses := c.progressMap()
 	fresh := false
 	var lines []string
 	for _, t := range list {
-		if t.Status == model.Todo && t.Note != "已停止" || t.Status == model.Doing {
+		if statuses[t.ID] != t.Status || t.Status == model.Todo && t.Note != "已停止" || t.Status == model.Doing {
 			return
 		}
 		fresh = fresh || !t.Reported

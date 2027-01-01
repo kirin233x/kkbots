@@ -6,14 +6,17 @@ import { Roll } from './motion.js'
 
 // 正在做什么，用人话说。调应用自己的命令时不露命令行。
 const chores = { create_task: '在派活', update_task: '在更新任务', list_tasks: '在看任务', remember: '在记下来', forget: '在忘掉一条', propose_common: '在提一条通识', ask_user: '在想怎么问你' }
-export const plain = s => { const m = s?.match(/KKBOTS_BIN\S*\s+tool\s+(\w+)/); return m ? chores[m[1]] || '在想' : s }
+export const plain = s => { const m = s?.match(/KKBOTS_BIN\S*\s+tool\s+(\w+)/); return m ? chores[m[1]] || '在想' : s?.startsWith('运行命令 ') ? '正在执行命令' : s }
 
 export const liveRun = t => store.state.runs.find(r => r.taskId === t.id)
-export const doing = r => plain(store.streams[r.id]?.activity || r.activity)
+export const doing = r => store.display.process && plain(store.streams[r.id]?.activity || r.activity)
 
 const asks = { permission: '等你授权', question: '想问你', timeout: '没做完', limit: '等你放行' }
 
 export function taskState(t) {
+  if (t.childStatus) return t.childStatus === 'doing'
+    ? { key: 'doing', tone: 'run', text: '子任务进行中' }
+    : { key: 'waiting', tone: 'ask', text: '等待子任务' }
   const run = liveRun(t)
   const card = store.state.cards.find(k => k.taskId === t.id && k.kind !== 'review')
   if (card) return { key: 'waiting', tone: 'ask', text: card.title.startsWith('这次没跑成') ? '出错了' : asks[card.kind] || '等你决定' }
@@ -39,7 +42,8 @@ const line = /^(.+?) 建了任务 #(\d+)「([\s\S]*)」，交给 (.+)$/
 export function dispatchOf(m) {
   const g = m.kind === 'notice' && m.text.match(line)
   if (!g) return null
-  const t = store.state.tasks.find(t => m.taskId ? t.id === m.taskId : t.chatId === m.chatId && t.num === +g[2])
+  const matches = t => m.taskId ? t.id === m.taskId : t.num === +g[2]
+  const t = store.state.tasks.find(t => t.chatId === m.chatId && (matches(t) || t.merged?.some(matches)))
   return { by: g[1], num: +g[2], title: t?.title || g[3], who: g[4], task: t, root: m.rootId || t?.rootId || '', creator: t?.creator }
 }
 

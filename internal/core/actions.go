@@ -57,7 +57,19 @@ func (c *Core) Send(chatID, text string) error {
 		c.root(b, m.ID, chatID)
 		for _, id := range targets {
 			if c.bots[id] != nil {
-				c.enqueue(b, &model.Run{BotID: id, ChatID: chatID, RootID: m.ID, Trigger: m.ID, Kind: model.ChatRun})
+				q := c.enqueue(b, &model.Run{BotID: id, ChatID: chatID, RootID: m.ID, Trigger: m.ID, Kind: model.ChatRun})
+				c.offer(b, q, m)
+				if chat.Kind == model.Group && id == chat.Leader && wantsUpdates(text) {
+					for _, other := range c.runs {
+						if other.ChatID == chatID && other.BotID != id && other.RootID != m.ID && other.Kind != model.ReportRun && (other.Status == model.Running || other.Status == model.Queued) {
+							if !slices.Contains(q.Following, other.BotID) {
+								q.Following = append(slices.Clone(q.Following), other.BotID)
+							}
+							other.Watcher = id
+							b.put("run", other.ID, other)
+						}
+					}
+				}
 			}
 		}
 		if len(targets) == 0 {
@@ -293,6 +305,9 @@ func (c *Core) newTask(b *batch, chat, title, detail, assignee, creator, root st
 	num := 0
 	for _, t := range c.tasks {
 		num = max(num, t.Num)
+		for _, old := range t.Merged {
+			num = max(num, old.Num)
+		}
 	}
 	id := newID("t")
 	t := &model.Task{ID: id, Num: num + 1, ChatID: chat, Title: title, Detail: detail, Assignee: assignee, Creator: creator,
@@ -314,6 +329,9 @@ func (c *Core) CreateTask(chatID, title, detail, assignee string) error {
 			return errors.New("任务要有标题")
 		case !slices.Contains(chat.Members, assignee) || c.bots[assignee] == nil:
 			return errors.New("请从群成员里选一个执行者")
+		}
+		if t := c.duplicate(chatID, assignee, title, detail); t != nil {
+			return nil // 用户重复提交时幂等返回，不再派发
 		}
 		root := newID("u")
 		t := c.newTask(b, chatID, title, strings.TrimSpace(detail), assignee, model.UserID, root)
@@ -345,6 +363,9 @@ func (c *Core) userTask(id string, fn func(*batch, *model.Task) error) error {
 
 func (c *Core) approve(b *batch, t *model.Task) {
 	c.setStatus(b, t, model.Done)
+	if parent := c.tasks[t.ParentID]; parent != nil {
+		c.report(b, parent)
+	}
 	t.Note = ""
 	for _, card := range c.cardList() {
 		if card.TaskID == t.ID {
