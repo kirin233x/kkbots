@@ -1,10 +1,10 @@
 import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
-import { store, set, act, bot, name, loadEarlier } from './store.js'
-import { Icon, confirm, time, CopyButton } from './ui.js'
+import { store, set, act, bot, chat, name, loadEarlier, select } from './store.js'
+import { Icon, time, CopyButton } from './ui.js'
 import { Markdown, mentions } from './markdown.js'
 import { Card } from './cards.js'
 import { Composer } from './composer.js'
-import { chatStatus } from './sidebar.js'
+import { chatStatus, newTopic, renameTopic } from './sidebar.js'
 import { Avatar, moodOf } from './shape.js'
 import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { brainText, useCatalog } from './brain.js'
@@ -15,16 +15,15 @@ function Header({ c }) {
   const open = store.state.tasks.filter(t => t.chatId === c.id && !['done', 'dropped'].includes(taskState(t).key)).length
   const b = c.kind === 'dm' && bot(c.members[0])
   useCatalog(b?.backend, !!b?.model)
-  const newTopic = async () => {
-    if (await confirm('开始新话题', '成员会忘掉上面的对话重新开始。聊天记录和记忆都保留，正在做的事会停下。', '开始')) act('newTopic', { chatId: c.id })
-  }
+  const root = c.parent && chat(c.parent)
   const toggle = panel => set({ panel: store.panel === panel ? null : panel })
   return html`<header class="top">
     <${Unfold}/>
-    <button class="title" title="详情" onClick=${() => toggle('info')}><${Roll} text=${c.name}/></button>
+    ${root ? html`<button class="title from" title=${'回到' + root.name} onClick=${() => select(root.id)}>${root.name}</button><span class="slash">/</span><button class="title" title=${c.name + '\n点一下改名'} onClick=${() => renameTopic(c)}><${Roll} text=${c.name}/></button>`
+      : html`<button class="title" title="详情" onClick=${() => toggle('info')}><${Roll} text=${c.name}/></button>`}
     ${b && html`<button class="brain-tag" title="换模型和思考强度" onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'profile' } })}>${brainText(b, true)}</button>`}
     <span class="spacer"></span>
-    <button class="tool" data-tip="新话题：让成员忘掉上面的对话" aria-label="新话题" disabled=${!c.lastSeq} onClick=${newTopic}><${Icon} name="fresh"/></button>
+    <button class="tool" data-tip="开个新话题，这里的聊天留着" aria-label="新话题" disabled=${!c.lastSeq} onClick=${() => newTopic(c)}><${Icon} name="topic"/></button>
     <button class="tool" data-tip="任务" aria-label="任务" aria-pressed=${store.panel === 'tasks'} onClick=${() => toggle('tasks')}>
       <${Icon} name="tasks"/>${open ? html`<${Roll} cls="count" text=${String(open)}/>` : null}
     </button>
@@ -228,8 +227,8 @@ function Hero({ c }) {
   }, [])
   return html`<div class="hero">
     <div class="cast" ref=${first}>${members.map((b, i) => html`<${Avatar} key=${b.id} id=${b.id} size=${dm ? 72 : 52} mood=${moodOf(b.id)} live=${true} watch=${true}/>`)}</div>
-    <h1>${dm ? `我是${dm.name}` : '今天想让团队做点什么？'}</h1>
-    <p>${dm ? dm.intro || '说说看，要做什么？' : crew(c)}</p>
+    <h1>${c.parent ? '新话题' : dm ? `我是${dm.name}` : '今天想让团队做点什么？'}</h1>
+    <p>${c.parent ? `从头聊起。${dm ? dm.name + '的' : '大家的'}记忆还在，别的话题里说过什么看不到。` : dm ? dm.intro || '说说看，要做什么？' : crew(c)}</p>
   </div>`
 }
 
@@ -326,6 +325,7 @@ function Messages({ c }) {
   })
   const scroll = () => {
     const el = box.current
+    if (!el) return // 刚切走，最后一次滚动事件才到
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight
     if (gap < 40) stick.current = true
     else if (el.scrollTop < top.current - 1) stick.current = false

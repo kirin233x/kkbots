@@ -109,6 +109,14 @@ function Tasks({ c }) {
   </div>`
 }
 
+// Forget 让成员忘掉这个聊天里上面的对话，不删记录。
+function Forget({ c }) {
+  const go = async () => {
+    if (await confirm('忘掉上面的对话', '成员从头开始，不再带着上面说过的。聊天记录和记忆都保留，正在做的事会停下。', '忘掉')) act('newTopic', { chatId: c.id })
+  }
+  return c.lastSeq > 0 && html`<div class="links"><button onClick=${go}>让${c.kind === 'dm' ? '它' : '大家'}忘掉上面的对话<${Icon} name="fresh" size=${15}/></button></div>`
+}
+
 function Info({ c }) {
   const b = c.kind === 'dm' && bot(c.members[0])
   const [files, setFiles] = useState(null)
@@ -129,6 +137,7 @@ function Info({ c }) {
         <button onClick=${open('skills')}>技能<span>${files?.skills?.length ? files.skills.length + ' 个' : '还没有'}</span><${Icon} name="right" size=${14}/></button>
         ${store.host && html`<button onClick=${() => act('reveal', { id: b.id })}>打开文件夹<${Icon} name="right" size=${14}/></button>`}
       </div>
+      <${Forget} c=${c}/>
       <p class="faint path">${b.workdir}</p>
     </div>`
   }
@@ -140,7 +149,8 @@ function Info({ c }) {
       <${Avatar} id=${id} size=${34} mood=${moodOf(id)} live=${true} watch=${true}/>
       <span><b>${bot(id).name}</b><small>${id === c.leader ? '牵头 · ' : ''}${bot(id).intro}</small></span>
     </button>`)}
-    <div class="actions"><button onClick=${() => set({ modal: { type: 'group', id: c.id } })}>编辑群聊</button><button class="quiet" onClick=${remove}>解散</button></div>
+    <div class="actions"><button onClick=${() => set({ modal: { type: 'group', id: c.parent || c.id } })}>编辑群聊</button>${!c.parent && html`<button class="quiet" onClick=${remove}>解散</button>`}</div>
+    <${Forget} c=${c}/>
     <p class="faint">不点名时由牵头的回答；@名字 找某一个，@所有人 每个都回答。</p>
   </div>`
 }

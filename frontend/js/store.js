@@ -26,6 +26,8 @@ export const store = {
   launch: null,          // 刚发出的消息从输入框的哪里起飞
   flight: null,          // 新建的 bot 从哪里飞进会话
   modal: null,
+  menu: null,            // 右键菜单 { x, y, items }
+  shut: saved('shut') || {}, // 收起来的文件夹
   task: null,            // 任务面板里要展开的那个
   drafts: saved('drafts') || {},
   toasts: [],
@@ -62,7 +64,7 @@ export function set(patch) {
   if ('panel' in patch) save('panel', patch.panel)
   if ('folded' in patch) save('folded', patch.folded)
   // 弹窗要马上画出来，不然紧跟着打的字会丢。
-  if (patch.modal || patch.create) listeners.forEach(f => f())
+  if (patch.modal || patch.create || patch.confirm || patch.menu) listeners.forEach(f => f())
   else changed()
 }
 
@@ -168,10 +170,32 @@ export async function jump(hit) {
 }
 
 // 侧栏里从上到下的顺序。
-export const ordered = () => [...store.state.chats.filter(c => c.kind === 'group'), ...store.state.chats.filter(c => c.kind === 'dm')]
+export function layout() {
+  const roots = store.state.chats.filter(c => !c.parent)
+  const filed = id => store.state.folders.some(f => f.id === id)
+  const pinned = roots.filter(c => c.pinned).sort((a, b) => a.pinned < b.pinned ? -1 : 1)
+  const loose = roots.filter(c => !c.pinned && !filed(c.folder))
+  return {
+    pinned,
+    folders: store.state.folders.map(f => ({ ...f, chats: roots.filter(c => !c.pinned && c.folder === f.id) })),
+    groups: loose.filter(c => c.kind === 'group'),
+    dms: loose.filter(c => c.kind === 'dm'),
+  }
+}
+
+// topicsOf 是一个会话下面的话题，最近说过话的在前。
+export const topicsOf = id => store.state.chats.filter(c => c.parent === id).sort((a, b) => a.lastAt < b.lastAt ? 1 : -1)
+
+export const fold = (id, on) => { store.shut[id] = on; save('shut', store.shut); changed() }
+
+export const ordered = () => { const l = layout(); return [...l.pinned, ...l.folders.flatMap(f => f.chats), ...l.groups, ...l.dms] }
+
+// 说清是哪个聊天。话题要带上它属于谁。
+export const chatName = c => c?.parent ? `${chat(c.parent)?.name} · ${c.name}` : c?.name
 
 export function select(chatId) {
-  const at = id => ordered().findIndex(c => c.id === id)
+  const list = ordered().flatMap(c => [c, ...topicsOf(c.id)])
+  const at = id => list.findIndex(c => c.id === id)
   const from = store.view === 'inbox' ? -1 : at(store.chat)
   set({ chat: chatId, view: 'chat', dir: at(chatId) >= from ? 1 : -1 })
   load(chatId).then(markRead)

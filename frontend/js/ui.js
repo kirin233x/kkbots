@@ -32,6 +32,8 @@ const paths = {
   clip: 'M17.500 11.200l-6 6a3.700 3.700 0 01-5.200-5.200l7-7a2.500 2.500 0 013.500 3.500l-6.800 6.800a1.200 1.200 0 01-1.700-1.700l6-6',
   file: 'M7 4.500h6.500L18 9v9.500a1.500 1.500 0 01-1.500 1.500h-9A1.500 1.500 0 016 18.500v-12.500A1.500 1.500 0 017 4.500zM13.500 4.500V9H18',
   clock: 'M12 20a8 8 0 100-16 8 8 0 000 16zM12 7.500V12l3 2',
+  more: 'M6.500 12v.01M12 12v.01M17.500 12v.01',
+  topic: 'M5 6.500h14v9h-8l-4 3.500v-3.500H5zM12 8.700v4.600M9.700 11h4.600',
   plus: 'M12 5.5v13M5.500 12h13',
   close: 'M7 7l10 10M17 7L7 17',
   up: 'M12 19V5.500M6 11.500l6-6 6 6',
@@ -87,14 +89,28 @@ export const confirm = (title, text, action, danger) => new Promise(resolve => {
   set({ confirm: { title, text, action, danger, resolve } })
 })
 
+// ask 问一句话，取消返回空。
+export const ask = (title, placeholder, value = '') => new Promise(resolve => {
+  set({ confirm: { title, placeholder, value, resolve } })
+})
+
+function AskBox({ c, done }) {
+  const [text, setText] = useState(c.value)
+  const ok = e => { e?.preventDefault(); if (text.trim()) done(text.trim()) }
+  return html`<${Modal} title=${c.title} size="small" bare=${true} onClose=${() => done('')} footer=${html`
+      <button onClick=${() => done('')}>取消</button><button class="primary" disabled=${!text.trim()} onClick=${ok}>确定</button>`}>
+    <h2>${c.title}</h2><form onSubmit=${ok}><input class="asked" maxlength="40" placeholder=${c.placeholder} aria-label=${c.placeholder} value=${text} onInput=${e => setText(e.target.value)} onFocus=${e => e.target.select()}/></form>
+  </${Modal}>`
+}
+
 export function ConfirmHost() {
   const c = store.confirm
   const done = v => { c.resolve(v); set({ confirm: null }) }
-  return html`<${Presence}>${c && html`<${Modal} title=${c.title} size="small" bare=${true} onClose=${() => done(false)} footer=${html`
+  return html`<${Presence}>${c && (c.placeholder ? html`<${AskBox} key=${c.title} c=${c} done=${done}/>` : html`<${Modal} title=${c.title} size="small" bare=${true} onClose=${() => done(false)} footer=${html`
       <button onClick=${() => done(false)}>取消</button>
       <button class=${c.danger ? 'danger' : 'primary'} autofocus onClick=${() => done(true)}>${c.action || '确定'}</button>`}>
     <h2>${c.title}</h2><p class="muted">${c.text}</p>
-  </${Modal}>`}</${Presence}>`
+  </${Modal}>`)}</${Presence}>`
 }
 
 export const Toasts = () => html`<div class="toasts" aria-live="polite">

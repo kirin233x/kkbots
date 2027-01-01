@@ -43,7 +43,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 	}
 
 	if chat.Kind == model.Group {
-		p("\n# 群「%s」\n\n成员：", chat.Name)
+		p("\n# 群「%s」\n\n成员：", c.chatTitle(chat))
 		for _, id := range chat.Members {
 			m := c.bots[id]
 			if m == nil {
@@ -67,6 +67,9 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 		}
 	} else {
 		p("\n# 私聊\n\n你在和用户单独对话。")
+		if chat.Parent != "" {
+			p("这是单独开的话题「%s」。别的话题里说过什么，这里看不到，只有记忆是通的。", chat.Name)
+		}
 	}
 
 	p(`

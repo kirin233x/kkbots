@@ -1,5 +1,5 @@
 import { html, render, useEffect } from '../vendor/preact-htm.js'
-import { store, useStore, changed, set, act, select, start, chat, ordered, load } from './store.js'
+import { store, useStore, changed, set, act, select, start, chat, chatName, ordered, load } from './store.js'
 import { Sidebar } from './sidebar.js'
 import { Chat, Unfold } from './chat.js'
 import { Panel } from './panel.js'
@@ -8,6 +8,7 @@ import { Dialogs } from './dialogs.js'
 import { Create } from './create.js'
 import { ConfirmHost, Toasts, Icon } from './ui.js'
 import { Items, Presence, Roll } from './motion.js'
+import { Menus } from './menu.js'
 
 function Inbox() {
   const cards = store.state.cards
@@ -21,7 +22,7 @@ function Inbox() {
       <${Items} items=${[...cards].reverse()} ms=${420} render=${k => {
         const m = store.messages[k.chatId]?.find(x => x.id === k.id)
         return html`<div class="inbox-item">
-          <button class="link" onClick=${() => go(k)}>${chat(k.chatId)?.name}<${Icon} name="right" size=${13}/></button>
+          <button class="link" onClick=${() => go(k)}>${chatName(chat(k.chatId))}<${Icon} name="right" size=${13}/></button>
           ${m && html`<${Card} m=${m}/>`}
         </div>`
       }}/>
@@ -97,6 +98,7 @@ function App() {
     </div>
     <${Presence} ms=${760}>${store.create && html`<${Create}/>`}</${Presence}>
     <${Dialogs}/>
+    <${Menus}/>
     <${ConfirmHost}/>
     <${Toasts}/>`
 }

@@ -728,6 +728,34 @@ input.name:focus-visible, input.intro:focus-visible, input.bare:focus-visible, t
 .days button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .danger-text { color: var(--danger); }
 
+/* ---- 话题和文件夹 ---- */
+.row-wrap { position: relative; }
+.row-more { position: absolute; right: 4px; top: 50%; margin-top: -14px; width: 28px; height: 28px; opacity: 0; background: var(--canvas); }
+.row-wrap:hover > .row-more, .row-more:focus-visible { opacity: 1; }
+.row-wrap:hover > .row .dot, .row-wrap:hover > .row .needs { opacity: 0; }
+.row-more:hover:not(:disabled) { background: var(--fill-2); }
+.row-wrap.topic .row { height: 32px; padding-left: 24px; font-size: var(--f2); gap: 12px; }
+.twig { width: 6px; height: 6px; margin: 0 2px; border-radius: 99px; box-shadow: inset 0 0 0 1.35px var(--faint); flex: none; }
+.twig.busy { box-shadow: none; background: var(--accent-text); animation: beat 1.4s ease-in-out infinite; }
+@keyframes beat { 50% { opacity: .35; } }
+.row-rest { height: 28px; padding: 0 0 0 46px; background: none; font-size: var(--f1); font-weight: 400; color: var(--muted); width: 100%; text-align: left; }
+nav h5 { margin: 8px 10px 2px; font-size: var(--f1); font-weight: 500; color: var(--muted); }
+.folder-head .row { height: 32px; gap: 8px; font-size: var(--f2); color: var(--muted); }
+.folder-head .row .icon { transform: rotate(90deg); transition: transform var(--d2) var(--glide); flex: none; }
+.folder.shut .folder-head .icon { transform: none; }
+.folder-in { padding-left: 10px; }
+.folder-empty { display: none; margin: 0 10px 4px 30px; font-size: var(--f1); color: var(--faint); }
+.filing .folder-empty { display: block; }
+.folder.catching { border-radius: var(--r2); background: var(--tint); box-shadow: inset 0 0 0 1px var(--ring); }
+.menu.floating { position: fixed; z-index: 80; right: auto; min-width: 168px; }
+.menu.floating button { display: flex; align-items: center; gap: 8px; }
+.menu.floating button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.menu.floating button:focus-visible { outline: none; background: var(--fill-2); }
+.menu.floating .back { color: var(--muted); }
+.top .from { color: var(--muted); font-weight: 400; }
+.top .slash { color: var(--faint); margin: 0 6px 0 2px; }
+input.asked { width: 100%; height: 36px; margin-top: 12px; padding: 0 12px; border-radius: var(--r2); background: var(--fill); }
+
 /* ---- 搜聊天 ---- */
 .found h4 { margin: 12px 12px 4px; font-size: var(--f1); font-weight: 500; color: var(--muted); }
 .found .hit { display: block; height: auto; padding: 8px 12px; white-space: normal; text-align: left; }

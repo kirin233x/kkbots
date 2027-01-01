@@ -82,6 +82,7 @@ type State struct {
 	Tasks    []model.Task    `json:"tasks"`
 	Runs     []model.Run     `json:"runs"` // 只含没结束的
 	Routines []model.Routine `json:"routines"`
+	Folders  []model.Folder  `json:"folders"`
 	Cards    []PendingCard   `json:"cards"`
 	Settings model.Settings  `json:"settings"`
 	Backends []BackendInfo   `json:"backends"`
@@ -118,6 +119,7 @@ type Core struct {
 	merging  map[string]bool          // 正在合并或退回的任务
 	files    map[string]*savedFile
 	routines map[string]*model.Routine
+	folders  map[string]*model.Folder
 	upkeeps  map[string]*upkeep
 	tidying  map[string]context.CancelFunc // 正在整理记忆的 bot
 	subs     map[chan Event]bool
@@ -154,7 +156,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, tidying: map[string]context.CancelFunc{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -168,6 +170,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "session", func(v session) { c.sessions[v.Key] = &v }),
 		store.Load(st, "routine", func(v model.Routine) { c.routines[v.ID] = &v }),
 		store.Load(st, "upkeep", func(v upkeep) { c.upkeeps[v.BotID] = &v }),
+		store.Load(st, "folder", func(v model.Folder) { c.folders[v.ID] = &v }),
 		store.Load(st, "file", func(v savedFile) { c.files[v.ID] = &v }),
 		store.Load(st, "settings", func(v savedSettings) { c.settings = v.current() }),
 	)
@@ -519,7 +522,7 @@ func (c *Core) cardList() []*PendingCard {
 }
 
 func (c *Core) snapshot() State {
-	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Settings: c.settings, DataDir: c.opt.DataDir}
+	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Settings: c.settings, DataDir: c.opt.DataDir}
 	for _, v := range c.bots {
 		s.Bots = append(s.Bots, *v)
 	}
@@ -548,6 +551,10 @@ func (c *Core) snapshot() State {
 	for _, v := range c.routines {
 		s.Routines = append(s.Routines, *v)
 	}
+	for _, v := range c.folders {
+		s.Folders = append(s.Folders, *v)
+	}
+	sort.Slice(s.Folders, func(i, j int) bool { return s.Folders[i].Created.Before(s.Folders[j].Created) })
 	sort.Slice(s.Routines, func(i, j int) bool { return s.Routines[i].Created.Before(s.Routines[j].Created) })
 	sort.Slice(s.Bots, func(i, j int) bool { return s.Bots[i].Created.Before(s.Bots[j].Created) })
 	sort.Slice(s.Chats, func(i, j int) bool { return s.Chats[i].Created.Before(s.Chats[j].Created) })

@@ -56,6 +56,7 @@ func (c *Core) Send(chatID, text string, files ...string) error {
 				targets = []string{chat.Leader}
 			}
 		}
+		c.nameTopic(b, chat, text)
 		b.add = append(b.add, m)
 		c.root(b, m.ID, chatID)
 		for _, id := range targets {
@@ -655,6 +656,9 @@ func (c *Core) UpdateBot(id string, in BotInput) error {
 }
 
 func (c *Core) deleteChat(b *batch, chat *model.Chat) {
+	for _, t := range c.topics(chat.ID) {
+		c.deleteChat(b, t)
+	}
 	c.stopChat(b, chat.ID)
 	for _, a := range c.active {
 		if a.chatID == chat.ID {
@@ -787,11 +791,15 @@ func (c *Core) SaveGroup(id, name string, members []string, leader string) (stri
 			ch = &model.Chat{ID: newID("g"), Kind: model.Group, Created: time.Now(), LastAt: time.Now()}
 			id = ch.ID
 			c.chats[id] = ch
-		} else if ch == nil || ch.Kind != model.Group {
+		} else if ch == nil || ch.Kind != model.Group || ch.Parent != "" {
 			return errors.New("这个群不存在了")
 		}
 		ch.Name, ch.Members, ch.Leader = name, list, leader
 		b.put("chat", ch.ID, ch)
+		for _, t := range c.topics(ch.ID) { // 话题的成员跟着群走
+			t.Members, t.Leader = slices.Clone(list), leader
+			b.put("chat", t.ID, t)
+		}
 		return nil
 	})
 	return id, err
@@ -801,7 +809,7 @@ func (c *Core) SaveGroup(id, name string, members []string, leader string) (stri
 func (c *Core) DeleteGroup(id string) error {
 	return c.do(func(b *batch) error {
 		ch := c.chats[id]
-		if ch == nil || ch.Kind != model.Group {
+		if ch == nil || ch.Kind != model.Group || ch.Parent != "" {
 			return errors.New("这个群不存在了")
 		}
 		c.deleteChat(b, ch)

@@ -1,6 +1,6 @@
 // 各种弹窗。
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
-import { store, set, act, bot, chat, name, ordered, select, toast, jump } from './store.js'
+import { store, set, act, bot, chat, chatName, name, topicsOf, ordered, select, toast, jump } from './store.js'
 import { Icon, Modal, Segments, Stepper, Toggle, confirm, time, useForm } from './ui.js'
 import { Avatar, Cluster } from './shape.js'
 import { Glide, Presence } from './motion.js'
@@ -216,7 +216,7 @@ function Switcher() {
     { key: 'common', name: '通识', icon: 'book', run: () => set({ modal: { type: 'common' } }) },
     { key: 'settings', name: '设置', icon: 'gear', run: () => set({ modal: { type: 'settings' } }) },
   ]
-  const items = [...ordered().map(c => ({ key: c.id, name: c.name, chat: c, run: () => { close(); select(c.id) } })), ...commands].filter(x => x.name.toLowerCase().includes(q))
+  const items = [...ordered().flatMap(c => [c, ...topicsOf(c.id)]).map(c => ({ key: c.id, name: chatName(c), chat: c, run: () => { close(); select(c.id) } })), ...commands].filter(x => x.name.toLowerCase().includes(q))
   const first = items.length
   for (const h of hits) items.push({ key: h.id, hit: h, name: h.text, run: () => { close(); jump(h) } })
   const words = q.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
@@ -233,7 +233,7 @@ function Switcher() {
     <input class="find" autofocus placeholder="找会话、聊天记录，或者做点什么" aria-label="查找" value=${query} onInput=${e => { setQuery(e.target.value); setIndex(0) }} onKeyDown=${key}/>
     <div class="found" ref=${list}><${Glide}/>
       ${items.map((x, i) => x.hit ? html`${i === first && html`<h4 key="hits">聊天记录</h4>`}<button key=${x.key} class="hit" data-on=${i === index} onMouseMove=${() => index !== i && setIndex(i)} onClick=${x.run}>
-        <span class="hit-text">${glow(x.name)}</span><small>${name(x.hit.sender)} · ${chat(x.hit.chatId).name} · ${time(x.hit.created)}</small></button>` : html`<button key=${x.key} data-on=${i === index} onMouseMove=${() => index !== i && setIndex(i)} onClick=${x.run}>
+        <span class="hit-text">${glow(x.name)}</span><small>${name(x.hit.sender)} · ${chatName(chat(x.hit.chatId))} · ${time(x.hit.created)}</small></button>` : html`<button key=${x.key} data-on=${i === index} onMouseMove=${() => index !== i && setIndex(i)} onClick=${x.run}>
         ${x.chat ? x.chat.kind === 'dm' ? html`<${Avatar} id=${x.chat.members[0]} size=${24}/>` : html`<${Cluster} ids=${x.chat.members} size=${24}/>` : html`<span class="glyph"><${Icon} name=${x.icon} size=${17}/></span>`}
         <span>${x.name}</span></button>`)}
       ${!items.length && html`<p class="blank">没有找到。</p>`}

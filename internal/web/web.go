@@ -90,6 +90,22 @@ func (u *UI) call(method string, in request) (any, error) {
 		return nil, c.Stop(in.ChatID)
 	case "read":
 		return nil, c.MarkRead(in.ChatID)
+	case "newChat":
+		id, err := c.NewChat(in.ChatID)
+		return map[string]string{"id": id}, err
+	case "renameChat":
+		return nil, c.RenameChat(in.ChatID, in.Name)
+	case "deleteChat":
+		return nil, c.DeleteChat(in.ChatID)
+	case "pinChat":
+		return nil, c.PinChat(in.ChatID, in.Yes)
+	case "moveChat":
+		return nil, c.MoveChat(in.ChatID, in.ID)
+	case "saveFolder":
+		id, err := c.SaveFolder(in.ID, in.Name)
+		return map[string]string{"id": id}, err
+	case "deleteFolder":
+		return nil, c.DeleteFolder(in.ID)
 	case "newTopic":
 		return nil, c.NewTopic(in.ChatID)
 	case "answer":
