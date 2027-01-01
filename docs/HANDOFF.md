@@ -136,6 +136,14 @@ bot 之间：
 - 上次的建议还没处理、项目和对话都没变化时不看，不花钱。开始前先记下试过了，重启不会重看。
 - 提过的、用户说不用的、已经有的任务都不再提。
 
+**额度与账号**（设置里一页）：
+
+- 显示每个后端的套餐用了多少、什么时候恢复，和每个 bot 今天、近 7 天用掉的 token。用到 80% 以上，顶栏才出现提醒。
+- Claude Code 和 Codex 能存几份登录，点一下就换。登录由各家命令行自己做：应用拉起登录命令，它打开浏览器；应用给出备用链接，也能把网页上的验证码转给它。
+- 每份登录用自己的配置目录（`<数据目录>/accounts/<id>`），会话记录、设置、技能和默认账号共用，换账号后接着原来的会话聊。正在干的活用完原来的账号。
+- 删账号时先让命令行退出登录，再删目录。应用不读、不存、不显示登录信息。
+- Antigravity 的登录在系统里只有一份，dsh 用密钥，都不支持多账号。dsh 也不报额度和用量。
+
 **找东西**：⌘K 能搜聊天记录，几个词用空格隔开，点了跳到那条。输入框里打 `/` 选技能，列出共用的和会回答的那个 bot 自己的。
 
 **附件**：
@@ -444,6 +452,14 @@ Windows 上的钩子命令没有验证。
 - 合并和退回是同一个操作：把「从甲到乙」这段改动叠到现在的样子上。叠两次和叠一次一样，所以应用在合并中途退出，重来不会出错。
 - `git worktree` 里的忽略规则 `node_modules/` 只认目录不认链接，所以不能把 `node_modules` 链接过去，要建真目录再逐项链接（macOS 用 APFS 克隆）。
 - 启动时清掉没有任务认领的副本和留底。
+
+### 4.11 额度和多账号（已用真程序验证）
+
+- **Claude Code**：`-p` 流模式下发控制请求 `{"subtype":"get_usage","skip_behaviors":true}`，返回 `subscription_type` 和 `rate_limits`（`utilization` 是 0 到 100，`resets_at` 是 ISO 时间）。官方标着「试验性」，可能会变。长效令牌没有读资料的权限，返回空；这时靠干活时的 `rate_limit_event.unifiedWindows`（`utilization` 是 0 到 1，`resetsAt` 是秒）。用量在 `result.usage`，三种输入分开给，要加起来。
+- **Codex**：`account/rateLimits/read` 查，`account/rateLimits/updated` 推送（不带会话 id）。用量是 `thread/tokenUsage/updated`，`total` 是整个会话累计，续接时要减掉第一条的 `total - last`。
+- **Antigravity**：`agy usage --json`，在 `command.data.groups[].buckets[]` 里，给的是剩余比例；没登录时以错误退出。每轮用量在 `session/prompt` 结果的 `usage` 里。
+- **多账号**：`CLAUDE_CONFIG_DIR`、`CODEX_HOME` 指到单独的目录。会话目录用软链接共用，实测换账号后续接正常。环境变量里的密钥优先级更高，换账号时要去掉。macOS 上 Claude Code 按配置目录区分钥匙串条目（来自 Orca 源码，**未在 Mac 上验证**）。
+- **登录**：`claude auth login`、`codex login` 不需要终端，会自己开浏览器并打印备用网址。Claude 可能要贴验证码，从标准输入给它。
 
 ## 5. 开发顺序
 

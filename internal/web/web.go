@@ -58,6 +58,7 @@ type request struct {
 	Leader   string         `json:"leader"`
 	Settings model.Settings `json:"settings"`
 	Files    []string       `json:"files"`
+	Backend  string         `json:"backend"`
 	Routine  model.Routine  `json:"routine"`
 	Data     []byte         `json:"data"` // base64，macOS 的网页视图传不了二进制请求体
 }
@@ -189,6 +190,26 @@ func (u *UI) call(method string, in request) (any, error) {
 		return nil, c.SetLook(in.ID, in.Yes)
 	case "look":
 		return c.LookAround(in.ID)
+	case "quota":
+		return c.Quota(in.ID, in.Yes)
+	case "usage":
+		return c.Usages(), nil
+	case "accounts":
+		return c.Accounts(in.ID)
+	case "saveAccount":
+		id, err := c.SaveAccount(in.ID, in.Backend, in.Name)
+		return map[string]string{"id": id}, err
+	case "useAccount":
+		return nil, c.UseAccount(in.Backend, in.ID)
+	case "deleteAccount":
+		return nil, c.DeleteAccount(in.ID)
+	case "login":
+		return nil, c.StartLogin(in.Backend, in.ID)
+	case "loginCode":
+		return nil, c.LoginCode(in.Backend, in.ID, in.Text)
+	case "cancelLogin":
+		c.CancelLogin(in.Backend, in.ID)
+		return nil, nil
 	case "tidy":
 		return c.Tidy(in.ID)
 	case "undoTidy":

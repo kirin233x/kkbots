@@ -32,6 +32,7 @@ type fake struct {
 	calls    []call
 	catalogs int
 	handle   func(call) (string, error)
+	tokens   backend.Tokens
 }
 
 var nameRe = regexp.MustCompile(`你是「([^」]+)」`)
@@ -52,6 +53,8 @@ type harness struct {
 	dir  string
 	work string
 	now  func() time.Time
+	be   backend.Backend // 换掉默认的假后端
+	env  []string
 }
 
 type runner struct{ h *harness }
@@ -83,12 +86,16 @@ func (r runner) Run(ctx context.Context, req backend.Request, obs backend.Observ
 		obs.Session(newID("s"))
 	}
 	text, err := handle(c)
-	return backend.Result{Text: text}, err
+	return backend.Result{Text: text, Tokens: r.h.f.tokens}, err
 }
 
 func (h *harness) open() {
+	be := h.be
+	if be == nil {
+		be = runner{h}
+	}
 	c, err := Open(Options{DataDir: h.dir, Workdir: h.work, Now: h.now, Minute: 300 * time.Millisecond, ToolBin: "/opt/kkbots",
-		BaseEnv: []string{"HOME=" + h.dir + "-home"}, Backends: map[string]backend.Backend{"claude": runner{h}}})
+		BaseEnv: append([]string{"HOME=" + h.dir + "-home"}, h.env...), Backends: map[string]backend.Backend{"claude": be}})
 	if err != nil {
 		h.t.Fatal(err)
 	}

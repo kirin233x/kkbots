@@ -246,10 +246,12 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 			images = append(images, map[string]any{"type": "image", "mimeType": mime, "data": data})
 		}
 	}
+	var used backend.Tokens
 	for round := 0; ; round++ {
 		s.text.Reset()
 		s.step, s.failed = "", ""
 		r, err := s.Call("session/prompt", map[string]any{"sessionId": s.Session, "prompt": append([]any{map[string]any{"type": "text", "text": prompt}}, images...)})
+		used.Add(acp.Tokens(r))
 		images = nil
 		switch {
 		case ctx.Err() != nil:
@@ -272,7 +274,7 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		s.notes = nil
 		s.mu.Unlock()
 		if len(notes) == 0 || round >= 3 {
-			return backend.Result{Text: strings.TrimSpace(s.text.String())}, nil
+			return backend.Result{Text: strings.TrimSpace(s.text.String()), Tokens: used}, nil
 		}
 		prompt = "你刚才的操作被用户拒绝了。用户附言：" + strings.Join(notes, "；")
 	}

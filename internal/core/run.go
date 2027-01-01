@@ -28,6 +28,7 @@ var (
 const quiet = "[静默]"
 
 type active struct {
+	meter  string // 额度记在哪个后端的哪个账号上
 	runID  string
 	chatID string
 	botID  string
@@ -272,11 +273,12 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	req := backend.Request{
 		SessionID: sessionID, Model: bot.Model, Effort: bot.Effort, Workdir: bot.Workdir, Dirs: []string{c.botDir(bot.ID)},
 		Auto: c.settings.PermissionMode == "auto",
-		Env: append(slices.Clone(c.opt.BaseEnv),
+		Env: append(c.envFor(bot.Backend),
 			// 变量名不能带 TOKEN、KEY 之类的字样，有的后端会把它们从子进程里去掉。
 			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TICKET="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
 	}
 	req.Followups = a.follow
+	a.meter = c.quotaKey(bot.Backend)
 	req.Binary = c.settings.Paths[bot.Backend]
 	c.wg.Add(1)
 	b.after = append(b.after, func() {
@@ -516,6 +518,7 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 		}
 		r.Ended, r.Activity = time.Now(), ""
 		b.put("run", r.ID, r)
+		c.spend(b, r.BotID, res.Tokens)
 		t := c.tasks[r.TaskID]
 		if len(a.changes) > 0 {
 			r.Changed = true

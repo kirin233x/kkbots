@@ -650,6 +650,70 @@ func TestTidyMemory(t *testing.T) {
 	}
 }
 
+// 用量记得上；换账号后接着原来的会话聊，用的是新账号自己的目录。
+func TestAccounts(t *testing.T) {
+	a, fake, which := setup(t)
+	dev := a.dm("开发")
+	// 新账号没有登录，让它从共用的设置里拿假密钥。
+	_ = os.MkdirAll(filepath.Join(a.root, "home", ".claude"), 0o700)
+	_ = os.WriteFile(filepath.Join(a.root, "home", ".claude", "settings.json"), []byte(`{"apiKeyHelper":"echo fake-key"}`), 0o600)
+	a.must("send", map[string]any{"chatId": dev, "text": "暗号是海底捞月"}, nil)
+	a.idle()
+	var used []struct {
+		BotID string
+		Today struct{ In, Cached, Out int64 }
+	}
+	a.must("usage", nil, &used)
+	t.Logf("用量 %+v", used)
+	if which != "dsh" && (len(used) != 1 || used[0].Today.In < 10 || used[0].Today.Out != 10) {
+		t.Fatal("用量没记上")
+	}
+	var q struct {
+		Problem string
+		Windows []any
+	}
+	a.must("quota", map[string]any{"id": which, "yes": true}, &q)
+	if q.Windows == nil || len(q.Windows) == 0 && q.Problem == "" {
+		t.Fatalf("查不到额度要说明白: %+v", q)
+	}
+	var made struct{ ID string }
+	err := a.call("saveAccount", map[string]any{"backend": which, "name": "第二个"}, &made)
+	if which == "dsh" || which == "antigravity" {
+		if err == nil {
+			t.Fatal("不支持多账号的要拒绝")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []struct {
+		Who, Problem string
+		Active       bool
+	}
+	a.must("accounts", map[string]any{"id": which}, &list)
+	t.Logf("账号 %+v", list)
+	if len(list) != 2 || list[0].Problem != "" || list[1].Problem != "" || !list[0].Active {
+		t.Fatalf("%+v", list)
+	}
+	a.must("useAccount", map[string]any{"backend": which, "id": made.ID}, nil)
+	mark := fake.Mark()
+	a.must("send", map[string]any{"chatId": dev, "text": "暗号是什么 " + cmd("echo $CLAUDE_CONFIG_DIR$CODEX_HOME")}, nil)
+	a.idle()
+	if !strings.Contains(fake.Since(mark), "海底捞月") || !strings.Contains(a.lastReply(dev), made.ID) {
+		t.Fatal("换账号后没接着聊，或者没换过去: " + a.lastReply(dev))
+	}
+	before, _ := os.ReadDir(filepath.Join(a.root, "home"))
+	a.must("useAccount", map[string]any{"backend": which, "id": ""}, nil)
+	a.must("deleteAccount", map[string]any{"id": made.ID}, nil)
+	mark = fake.Mark()
+	a.must("send", map[string]any{"chatId": dev, "text": "还记得吗"}, nil)
+	a.idle()
+	if after, _ := os.ReadDir(filepath.Join(a.root, "home")); len(after) < len(before) || !strings.Contains(fake.Since(mark), "海底捞月") {
+		t.Fatal("删账号把共用的会话也删了")
+	}
+}
+
 // 看一圈的时候只读：模型硬要改东西也改不成，能看的照样能看。
 func TestLookAround(t *testing.T) {
 	a, fake, _ := setup(t)

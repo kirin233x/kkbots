@@ -102,7 +102,7 @@ func (d *Backend) say(ctx context.Context, obs backend.Observer, text string) (b
 		}
 		obs.Delta(string(r[i:min(i+3, len(r))]))
 	}
-	return backend.Result{Text: text}, nil
+	return backend.Result{Text: text, Tokens: backend.Tokens{In: 18200, Cached: 15100, Out: int64(len(r))}}, nil
 }
 
 func pause(ctx context.Context, t time.Duration) error {

@@ -272,6 +272,14 @@ type Root struct {
 	From    string `json:"from,omitempty"` // 回答提问后接着做时，最初那条用户消息
 }
 
+// Account 是一个后端的另一份登录。这里只有名字，登录信息在命令行自己手里。
+type Account struct {
+	ID      string    `json:"id"`
+	Backend string    `json:"backend"`
+	Name    string    `json:"name"`
+	Created time.Time `json:"created"`
+}
+
 // Settings 是用户可改的设置。
 type Settings struct {
 	ChainLimit     int               `json:"chainLimit"`
@@ -281,7 +289,8 @@ type Settings struct {
 	Paths          map[string]string `json:"paths"`          // 后端 → 可执行文件的完整路径，没填就自动找
 	Notify         bool              `json:"notify"`
 	UserName       string            `json:"userName"`
-	NoCopy         bool              `json:"noCopy"`   // 代码任务也直接在原目录里做
-	NoUpkeep       bool              `json:"noUpkeep"` // 不要每晚整理记忆
-	Theme          string            `json:"theme"`    // "system"、"dark"、"light"
+	NoCopy         bool              `json:"noCopy"`             // 代码任务也直接在原目录里做
+	NoUpkeep       bool              `json:"noUpkeep"`           // 不要每晚整理记忆
+	Theme          string            `json:"theme"`              // "system"、"dark"、"light"
+	Accounts       map[string]string `json:"accounts,omitempty"` // 后端 → 正在用的账号，没有就是默认那份
 }

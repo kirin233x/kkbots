@@ -189,9 +189,11 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	}
 
 	prompt := req.Prompt
+	var used backend.Tokens
 	for round := 0; ; round++ {
 		s.text.Reset()
 		r, err := s.Call("session/prompt", map[string]any{"sessionId": s.Session, "prompt": []any{map[string]any{"type": "text", "text": prompt}}})
+		used.Add(acp.Tokens(r))
 		if ctx.Err() != nil {
 			return none, ctx.Err()
 		}
@@ -207,7 +209,7 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		s.notes = nil
 		s.mu.Unlock()
 		if len(notes) == 0 || round >= 3 {
-			return backend.Result{Text: strings.TrimSpace(s.text.String())}, nil
+			return backend.Result{Text: strings.TrimSpace(s.text.String()), Tokens: used}, nil
 		}
 		prompt = "你刚才的操作被用户拒绝了。用户附言：" + strings.Join(notes, "；")
 	}

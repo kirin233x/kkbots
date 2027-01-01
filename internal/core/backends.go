@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"errors"
-	"slices"
 	"sort"
 	"time"
 
@@ -13,9 +12,11 @@ import (
 
 // BackendInfo 告诉界面有哪些后端可选。
 type BackendInfo struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Found bool   `json:"found"` // 本机找得到
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Found    bool   `json:"found"`    // 本机找得到
+	Metered  bool   `json:"metered"`  // 查得到额度
+	Accounts bool   `json:"accounts"` // 能存几份登录
 }
 
 type cachedCatalog struct {
@@ -29,7 +30,9 @@ func (c *Core) locate() {
 	c.found = nil
 	for id, b := range c.opt.Backends {
 		_, err := b.Locate(c.settings.Paths[id])
-		c.found = append(c.found, BackendInfo{ID: id, Name: b.Info().Name, Found: err == nil})
+		_, metered := b.(backend.Metered)
+		_, accounts := b.(backend.Accounts)
+		c.found = append(c.found, BackendInfo{ID: id, Name: b.Info().Name, Found: err == nil, Metered: metered, Accounts: accounts})
 	}
 	sort.Slice(c.found, func(i, j int) bool {
 		return c.opt.Backends[c.found[i].ID].Info().Order < c.opt.Backends[c.found[j].ID].Info().Order
@@ -40,6 +43,7 @@ func (c *Core) locate() {
 func (c *Core) Catalog(id string, fresh bool) (backend.Catalog, error) {
 	c.mu.Lock()
 	b, binary, old := c.opt.Backends[id], c.settings.Paths[id], c.catalogs[id]
+	env := c.envFor(id)
 	c.mu.Unlock()
 	if b == nil {
 		return backend.Catalog{}, errors.New("没有这个后端")
@@ -49,7 +53,7 @@ func (c *Core) Catalog(id string, fresh bool) (backend.Catalog, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	v, err := b.Catalog(ctx, backend.Request{Workdir: c.opt.DataDir, Env: slices.Clone(c.opt.BaseEnv), Binary: binary})
+	v, err := b.Catalog(ctx, backend.Request{Workdir: c.opt.DataDir, Env: env, Binary: binary})
 	if err != nil {
 		return v, err
 	}

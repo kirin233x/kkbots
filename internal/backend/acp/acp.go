@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/kirin233x/kkbots/internal/backend"
 	"github.com/kirin233x/kkbots/internal/backend/proc"
 )
 
@@ -29,6 +30,12 @@ type Error struct {
 	Code    int
 	Message string
 	Data    any
+}
+
+// Tokens 读 session/prompt 结果里的用量。不是每家都给。
+func Tokens(r proc.Msg) backend.Tokens {
+	n := func(k string) int64 { v, _ := proc.Get(r, "usage", k).(float64); return int64(v) }
+	return backend.Tokens{In: n("inputTokens") + n("cachedReadTokens") + n("cachedWriteTokens"), Cached: n("cachedReadTokens"), Out: n("outputTokens") + n("thoughtTokens")}
 }
 
 func (e *Error) Error() string {

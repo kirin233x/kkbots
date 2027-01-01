@@ -78,17 +78,19 @@ type PendingCard struct {
 
 // State 是界面需要的全部状态（不含消息和日志）。
 type State struct {
-	Bots     []model.Bot     `json:"bots"`
-	Chats    []model.Chat    `json:"chats"`
-	Tasks    []model.Task    `json:"tasks"`
-	Runs     []model.Run     `json:"runs"` // 只含没结束的
-	Routines []model.Routine `json:"routines"`
-	Folders  []model.Folder  `json:"folders"`
-	Looks    []Look          `json:"looks"`
-	Cards    []PendingCard   `json:"cards"`
-	Settings model.Settings  `json:"settings"`
-	Backends []BackendInfo   `json:"backends"`
-	DataDir  string          `json:"dataDir"`
+	Bots     []model.Bot              `json:"bots"`
+	Chats    []model.Chat             `json:"chats"`
+	Tasks    []model.Task             `json:"tasks"`
+	Runs     []model.Run              `json:"runs"` // 只含没结束的
+	Routines []model.Routine          `json:"routines"`
+	Folders  []model.Folder           `json:"folders"`
+	Looks    []Look                   `json:"looks"`
+	Quotas   map[string]backend.Quota `json:"quotas"` // 后端 → 现在这个账号的额度，没查过就没有
+	Logins   map[string]Login         `json:"logins"`
+	Cards    []PendingCard            `json:"cards"`
+	Settings model.Settings           `json:"settings"`
+	Backends []BackendInfo            `json:"backends"`
+	DataDir  string                   `json:"dataDir"`
 }
 
 type session struct {
@@ -124,6 +126,10 @@ type Core struct {
 	folders  map[string]*model.Folder
 	upkeeps  map[string]*upkeep
 	looks    map[string]*look
+	accounts map[string]*model.Account
+	usages   map[string]*usage
+	quotas   map[string]backend.Quota // 后端/账号 → 最近一次的额度
+	logins   map[string]*login
 	tidying  map[string]context.CancelFunc // 正在整理记忆或者看一圈的 bot
 	subs     map[chan Event]bool
 	order    int64
@@ -159,7 +165,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, accounts: map[string]*model.Account{}, usages: map[string]*usage{}, quotas: map[string]backend.Quota{}, logins: map[string]*login{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -172,6 +178,8 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "card", func(v PendingCard) { c.cards[v.ID] = &v }),
 		store.Load(st, "session", func(v session) { c.sessions[v.Key] = &v }),
 		store.Load(st, "routine", func(v model.Routine) { c.routines[v.ID] = &v }),
+		store.Load(st, "account", func(v model.Account) { c.accounts[v.ID] = &v }),
+		store.Load(st, "usage", func(v usage) { c.usages[v.ID] = &v }),
 		store.Load(st, "look", func(v look) { c.looks[v.BotID] = &v }),
 		store.Load(st, "upkeep", func(v upkeep) { c.upkeeps[v.BotID] = &v }),
 		store.Load(st, "folder", func(v model.Folder) { c.folders[v.ID] = &v }),
@@ -228,6 +236,9 @@ func (c *Core) Close() {
 	c.closed = true
 	for _, a := range c.active {
 		a.cancel(errShutdown)
+	}
+	for _, l := range c.logins {
+		l.cancel()
 	}
 	for _, cancel := range c.tidying {
 		cancel()
@@ -332,6 +343,7 @@ func (c *Core) emit(e Event) {
 
 // batch 收集一次操作的全部改动，一个事务写入，写完再通知界面。
 type batch struct {
+	tell     bool // 只改了内存里的状态，也要推给界面
 	puts     map[[2]string]any
 	keys     [][2]string
 	dels     [][2]string
@@ -421,7 +433,7 @@ func (c *Core) commit(b *batch) error {
 		cp := *m
 		c.emit(Event{Type: "message", Message: &cp})
 	}
-	if len(b.keys)+len(b.dels) > 0 {
+	if b.tell || len(b.keys)+len(b.dels) > 0 {
 		s := c.snapshot()
 		c.emit(Event{Type: "state", State: &s})
 	}
@@ -526,7 +538,7 @@ func (c *Core) cardList() []*PendingCard {
 }
 
 func (c *Core) snapshot() State {
-	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Looks: []Look{}, Settings: c.settings, DataDir: c.opt.DataDir}
+	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Looks: []Look{}, Quotas: map[string]backend.Quota{}, Logins: map[string]Login{}, Settings: c.settings, DataDir: c.opt.DataDir}
 	for _, v := range c.bots {
 		s.Bots = append(s.Bots, *v)
 	}
@@ -554,6 +566,14 @@ func (c *Core) snapshot() State {
 	}
 	for _, v := range c.routines {
 		s.Routines = append(s.Routines, *v)
+	}
+	for id := range c.opt.Backends {
+		if q, ok := c.quotas[c.quotaKey(id)]; ok {
+			s.Quotas[id] = q
+		}
+	}
+	for key, l := range c.logins {
+		s.Logins[key] = l.Login
 	}
 	for id := range c.bots {
 		s.Looks = append(s.Looks, c.lookState(id))

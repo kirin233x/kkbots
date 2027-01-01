@@ -4,6 +4,7 @@ import { store, set, act, bot, chat, chatName, name, topicsOf, ordered, select, 
 import { Icon, Modal, Segments, Stepper, Toggle, confirm, time, useForm } from './ui.js'
 import { Avatar, Cluster } from './shape.js'
 import { openMenu } from './menu.js'
+import { Accounts } from './accounts.js'
 import { Glide, Presence } from './motion.js'
 import { Looks } from './create.js'
 import { Brain, Folder } from './brain.js'
@@ -102,12 +103,12 @@ function GroupEditor({ id }) {
 }
 
 // 设置改了就存，没有保存按钮。
-function Settings() {
+function Settings({ page: first }) {
   const s = store.state.settings
   const put = patch => act('saveSettings', { settings: { ...store.state.settings, ...patch } })
   const line = key => ({ defaultValue: s[key], onBlur: e => e.target.value !== s[key] && put({ [key]: e.target.value }), onKeyDown: e => e.key === 'Enter' && e.target.blur() })
-  const pages = [['通用', 'gear'], ['聊天', 'group'], ['任务与权限', 'tasks'], ['后端与数据', 'inbox']]
-  const [page, selectPage] = useState('通用')
+  const pages = [['通用', 'gear'], ['聊天', 'group'], ['任务与权限', 'tasks'], ['额度与账号', 'meter'], ['后端与数据', 'inbox']]
+  const [page, selectPage] = useState(first || '通用')
   return html`<${Modal} title="设置" onClose=${close} size="preferences" bare>
     <nav aria-label="设置分类">
       <h2>设置</h2>
@@ -136,6 +137,7 @@ function Settings() {
           <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>
           <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
         </div>`}
+        ${page === '额度与账号' && html`<${Accounts}/>`}
         ${page === '后端与数据' && html`<div class="rows">
           ${store.state.backends.map(b => html`<label class="set" key=${b.id}><span>${b.name}<small>${b.found ? '已找到' : '本机没找到'}</small></span><input class="bare" placeholder="自动查找" aria-label=${b.name + ' 路径'} defaultValue=${s.paths?.[b.id] || ''}
             onBlur=${e => { const v = e.target.value.trim(); if (v !== (s.paths?.[b.id] || '')) { delete store.catalogs[b.id]; put({ paths: { ...s.paths, [b.id]: v } }) } }} onKeyDown=${e => e.key === 'Enter' && e.target.blur()}/></label>`)}
@@ -259,7 +261,7 @@ function dialog(m) {
   switch (m?.type) {
     case 'bot': return bot(m.id) && html`<${BotEditor} key=${'bot' + m.id} id=${m.id} tab=${m.tab}/>`
     case 'group': return html`<${GroupEditor} key=${'group' + m.id} id=${m.id}/>`
-    case 'settings': return html`<${Settings} key="settings"/>`
+    case 'settings': return html`<${Settings} key="settings" page=${m.page}/>`
     case 'common': return html`<${Common} key="common"/>`
     case 'log': return html`<${Log} key=${'log' + m.runId} runId=${m.runId} live=${m.live}/>`
     case 'changes': return html`<${Changes} key=${'changes' + m.taskId} taskId=${m.taskId} first=${m.key} close=${close}/>`

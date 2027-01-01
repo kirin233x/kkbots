@@ -188,7 +188,7 @@ func (c *Core) LookAround(id string) (Look, error) {
 	defer c.wg.Done()
 	cp, be, u := *bot, c.opt.Backends[bot.Backend], c.lookOf(id)
 	req := backend.Request{Model: bot.Model, Effort: bot.Effort, Workdir: bot.Workdir, Binary: c.settings.Paths[bot.Backend], ReadOnly: true,
-		Env: append(slices.Clone(c.opt.BaseEnv), "KKBOTS_BIN="+c.opt.ToolBin), Trigger: "看一圈"}
+		Env: append(c.envFor(bot.Backend), "KKBOTS_BIN="+c.opt.ToolBin), Trigger: "看一圈"}
 	env := policy.Env{Workdir: bot.Workdir, DataDir: c.opt.DataDir, BotDir: c.botDir(id), Home: homeOf(c.opt.BaseEnv), ToolBin: c.opt.ToolBin}
 	var open []string
 	for _, t := range c.tasks {
@@ -199,7 +199,7 @@ func (c *Core) LookAround(id string) (Look, error) {
 	slices.Sort(open)
 	open = open[max(0, len(open)-60):]
 	c.mu.Unlock()
-	_ = c.do(func(*batch) error { return nil }) // 让界面知道开始了
+	_ = c.do(func(b *batch) error { b.tell = true; return nil }) // 让界面知道开始了
 
 	list, err := c.look(ctx, &u, cp, be, req, env, open)
 	c.mu.Lock()
@@ -285,6 +285,7 @@ func (c *Core) look(ctx context.Context, u *look, bot model.Bot, be backend.Back
 	if err != nil {
 		return nil, err
 	}
+	_ = c.do(func(b *batch) error { c.spend(b, bot.ID, res.Tokens); return nil })
 	for i, t := range open {
 		open[i] = strings.TrimPrefix(t, "- ")
 	}

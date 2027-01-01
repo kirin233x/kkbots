@@ -9,6 +9,7 @@ import { Avatar, moodOf } from './shape.js'
 import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { brainText, useCatalog } from './brain.js'
 import { Files, addFiles } from './files.js'
+import { QuotaTag } from './accounts.js'
 import { StateTag, dispatchOf, moodText, plain, taskState } from './status.js'
 
 function Header({ c }) {
@@ -23,6 +24,7 @@ function Header({ c }) {
       : html`<button class="title" title="详情" onClick=${() => toggle('info')}><${Roll} text=${c.name}/></button>`}
     ${b && html`<button class="brain-tag" title="换模型和思考强度" onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'profile' } })}>${brainText(b, true)}</button>`}
     <span class="spacer"></span>
+    <${QuotaTag} ids=${c.members}/>
     <button class="tool" data-tip="开个新话题，这里的聊天留着" aria-label="新话题" disabled=${!c.lastSeq} onClick=${() => newTopic(c)}><${Icon} name="topic"/></button>
     <button class="tool" data-tip="任务" aria-label="任务" aria-pressed=${store.panel === 'tasks'} onClick=${() => toggle('tasks')}>
       <${Icon} name="tasks"/>${open ? html`<${Roll} cls="count" text=${String(open)}/>` : null}

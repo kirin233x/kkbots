@@ -194,7 +194,7 @@ func (c *Core) Tidy(id string) (Tidied, error) {
 	}
 	cp, be := *bot, c.opt.Backends[bot.Backend]
 	req := backend.Request{Model: bot.Model, Effort: bot.Effort, Workdir: c.botDir(id), Binary: c.settings.Paths[bot.Backend],
-		Env:          append(slices.Clone(c.opt.BaseEnv), "KKBOTS_BIN="+c.opt.ToolBin),
+		Env:          append(c.envFor(bot.Backend), "KKBOTS_BIN="+c.opt.ToolBin),
 		SystemPrompt: fmt.Sprintf("你是「%s」。%s 现在只做一件事：整理自己的记忆。", bot.Name, bot.Intro)}
 	c.mu.Unlock()
 
@@ -250,6 +250,7 @@ func (c *Core) tidy(ctx context.Context, u *upkeep, bot model.Bot, be backend.Ba
 	if err != nil {
 		return err
 	}
+	_ = c.do(func(b *batch) error { c.spend(b, bot.ID, res.Tokens); return nil })
 	after, err := tidied(before, res.Text)
 	if err != nil {
 		return err

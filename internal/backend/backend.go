@@ -51,7 +51,10 @@ type Observer interface {
 }
 
 // Result 是干完后的最终回复。
-type Result struct{ Text string }
+type Result struct {
+	Text   string
+	Tokens Tokens // 这一轮用了多少，后端不报就是零
+}
 
 // Info 是给界面看的介绍。
 type Info struct {

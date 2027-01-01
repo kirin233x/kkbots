@@ -89,7 +89,7 @@ func Open() (*App, error) {
 	backends := map[string]backend.Backend{"claude": claude.New(), "codex": codex.New(), "antigravity": antigravity.New(), "dsh": dsh.New()}
 	// 演示模式：只用脚本假后端，不调用任何模型。
 	if os.Getenv("KKBOTS_DEMO") != "" {
-		backends = map[string]backend.Backend{"claude": demo.New("Claude Code", 1), "codex": demo.New("Codex", 2), "antigravity": demo.New("Antigravity", 3)}
+		backends = map[string]backend.Backend{"claude": demo.Rich{Backend: demo.New("Claude Code", 1)}, "codex": demo.Rich{Backend: demo.New("Codex", 2)}, "antigravity": demo.New("Antigravity", 3)}
 	}
 	// 副本的路径不能有空格，很多编译工具受不了；macOS 的数据目录里有。
 	copies := ""

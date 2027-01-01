@@ -867,6 +867,7 @@ func (c *Core) SaveSettings(s model.Settings) error {
 				s.Paths[k] = v
 			}
 		}
+		s.Accounts = c.settings.Accounts // 换账号走 UseAccount，界面手里的可能是旧的
 		c.settings = s
 		c.locate()
 		b.put("settings", "settings", &c.settings)

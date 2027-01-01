@@ -237,6 +237,8 @@ func (r *run) handle(m proc.Msg) (backend.Result, bool, error) {
 		}
 	case "control_request":
 		r.control(m)
+	case "rate_limit_event":
+		backend.Report(r.obs, limits(m))
 	case "stream_event":
 		if m["parent_tool_use_id"] != nil {
 			break // 子智能体的输出
@@ -274,7 +276,7 @@ func (r *run) handle(m proc.Msg) (backend.Result, bool, error) {
 			}
 			return backend.Result{}, true, fmt.Errorf("Claude Code 出错: %s", clip(detail, 600))
 		}
-		return backend.Result{Text: text}, true, nil
+		return backend.Result{Text: text, Tokens: tokens(m["usage"])}, true, nil
 	}
 	return backend.Result{}, false, nil
 }

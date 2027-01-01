@@ -55,6 +55,7 @@ type session struct {
 	final  bool   // 已经拿到标明是最终答复的那条
 	item   string // 正在输出的那条
 	ended  proc.Msg
+	count  counter
 
 	mu    sync.Mutex
 	calls map[string]policy.Call // 工具调用 id → 调用
@@ -314,7 +315,7 @@ func (s *session) wait(follow <-chan backend.Followup) (backend.Result, error) {
 	}
 	switch status := proc.Str(s.ended, "status"); status {
 	case "completed":
-		return backend.Result{Text: strings.TrimSpace(s.answer)}, nil
+		return backend.Result{Text: strings.TrimSpace(s.answer), Tokens: s.count.used()}, nil
 	case "interrupted":
 		return backend.Result{}, errors.New("Codex 中途停下了")
 	default:
@@ -334,12 +335,18 @@ func (s *session) handle(m proc.Msg) {
 		s.request(m, method)
 		return
 	}
+	if method == "account/rateLimits/updated" && s.obs != nil { // 整个账号的，不带会话
+		backend.Report(s.obs, snapshot(proc.Get(m, "params", "rateLimits")))
+		return
+	}
 	// 子智能体也会发消息，只认自己这个会话的。
 	if s.thread == "" || proc.Str(m, "params", "threadId") != s.thread {
 		return
 	}
 	item := proc.Get(m, "params", "item")
 	switch method {
+	case "thread/tokenUsage/updated":
+		s.count.add(proc.Get(m, "params", "tokenUsage"))
 	case "turn/completed":
 		if t, ok := proc.Get(m, "params", "turn").(map[string]any); ok && (s.turn == "" || proc.Str(t, "id") == s.turn) {
 			s.ended = t
