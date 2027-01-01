@@ -84,3 +84,36 @@ func TestShareFile(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSearch(t *testing.T) {
+	h := setup(t, func(c call) (string, error) {
+		return "登录页的 **表单校验** 在 src/login.ts，100% 完成", nil
+	})
+	g := h.group().ID
+	for range 30 {
+		h.send("@开发 随便说点什么，<b>标签</b> & 符号")
+		h.idle()
+	}
+	h.send("@开发 帮我找 Login 的表单")
+	h.idle()
+	for q, want := range map[string]int{"表单校验": 31, "LOGIN 表单": 32, "login.ts 完成": 31, "100%": 31, "1%0": 0, "没有这个词": 0, "<b>标签": 30, "": 0} {
+		hits, err := h.c.Search(q)
+		if err != nil || len(hits) != want {
+			t.Errorf("%q: %d 条 %v", q, len(hits), err)
+		}
+	}
+	hits, _ := h.c.Search("帮我找")
+	if len(hits) != 1 || hits[0].ChatID != g || !strings.Contains(hits[0].Text, "帮我找 Login") {
+		t.Fatal(hits)
+	}
+	first, _ := h.c.Since(g, 1)
+	if len(first) != 62 || first[0].Seq > first[61].Seq {
+		t.Fatal(len(first))
+	}
+	dev := h.bot("开发").ID
+	must(t, h.c.SaveSkill(dev, "", "写周报", "步骤"))
+	must(t, h.c.SaveSkill("", "", "查日志", "步骤"))
+	if a, b := h.c.SkillsFor(g, ""), h.c.SkillsFor(g, "@开发 "); len(a) != 1 || len(b) != 2 || b[0].Owner != dev {
+		t.Fatal(a, b)
+	}
+}

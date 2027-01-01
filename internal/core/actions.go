@@ -424,11 +424,16 @@ func (c *Core) approve(b *batch, t *model.Task) {
 func (c *Core) reject(b *batch, t *model.Task, reason string) {
 	for _, card := range c.cardList() {
 		if card.TaskID == t.ID {
-			c.closeCard(b, card.ID, model.CardNo, reason)
+			c.closeCard(b, card.ID, model.CardNo, brief(reason))
 		}
 	}
 	c.restart(b, t, "用户打回了上次的结果。原因："+reason)
-	t.Note = "打回：" + reason
+	t.Note = "打回：" + brief(reason)
+}
+
+// brief 把可能带着逐行批注的长原因缩成一行，给卡片和备注用。完整的已经交给执行者了。
+func brief(s string) string {
+	return clip(strings.Join(strings.Fields(s), " "), 160)
 }
 
 // restart 让任务接着原来的会话再做一次。

@@ -30,6 +30,7 @@ export const store = {
   drafts: saved('drafts') || {},
   toasts: [],
   files: {},             // 会话 → 还没发出去的附件
+  notes: saved('notes') || {}, // 任务 → 还没发出去的逐行批注
 }
 
 const listeners = new Set()
@@ -134,6 +135,36 @@ export async function loadEarlier(chatId) {
 export function markRead() {
   const c = chat(store.chat)
   if (c && store.view === 'chat' && !document.hidden && c.lastSeq > c.readSeq) call('read', { chatId: c.id }).catch(() => {})
+}
+
+export function setNotes(taskId, list) {
+  if (list.length) store.notes[taskId] = list
+  else delete store.notes[taskId]
+  save('notes', store.notes)
+  changed()
+}
+
+// jump 打开一个会话并滚到某条消息，亮一下。很早的消息要先把中间的补齐。
+export async function jump(hit) {
+  select(hit.chatId)
+  const list = store.messages[hit.chatId]
+  if (!list?.length || list[0].seq > hit.seq) {
+    const out = await act('since', { chatId: hit.chatId, before: hit.seq })
+    if (!Array.isArray(out)) return
+    store.messages[hit.chatId] = out
+    store.more[hit.chatId] = true
+    changed()
+  }
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setTimeout(r, 50))
+    const el = document.getElementById(hit.id)
+    if (!el || store.chat !== hit.chatId) continue
+    window.dispatchEvent(new CustomEvent('kkbots:jump'))
+    el.scrollIntoView({ block: 'center' })
+    el.classList.add('found-it')
+    setTimeout(() => el.classList.remove('found-it'), 2000)
+    return
+  }
 }
 
 // 侧栏里从上到下的顺序。

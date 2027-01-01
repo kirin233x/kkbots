@@ -15,6 +15,12 @@ function mentionAt(text, caret) {
   return { at, query: m[1].toLowerCase() }
 }
 
+// 光标前正在打的 /，只认开头或空格后面的，路径里的不算。
+function slashAt(text, caret) {
+  const m = text.slice(0, caret).match(/(?:^|\s)\/([^\s/]{0,20})$/)
+  return m && { at: caret - m[1].length - 1, query: m[1].toLowerCase() }
+}
+
 export function Composer({ c, busy }) {
   const [text, setText] = useState(draft(c.id))
   const [popup, setPopup] = useState(null)
@@ -56,17 +62,29 @@ export function Composer({ c, busy }) {
     return list.filter(x => x.name.toLowerCase().includes(q))
   }
 
-  const refresh = () => {
-    if (c.kind !== 'group') return
+  const asked = useRef(0)
+  const refresh = async () => {
     const el = box.current
+    const s = slashAt(el.value, el.selectionStart)
+    const me = ++asked.current
+    if (s) {
+      const list = await act('skillsFor', { chatId: c.id, text: el.value })
+      if (me !== asked.current || !Array.isArray(list)) return
+      const items = list.filter(x => x.name.toLowerCase().includes(s.query)).map(x => ({ id: x.owner + '/' + x.name, skill: true, name: x.name, intro: x.summary || (x.owner ? bot(x.owner)?.name + '会的' : '大家都会的') }))
+      if (!items.length && !s.query) items.push({ id: 'none', none: true, name: '还没有技能', intro: '在 bot 的资料里新建，或者让它把做法存下来' })
+      setPopup(p => items.length ? { ...s, items, index: p && p.at === s.at ? Math.min(p.index, items.length - 1) : 0 } : null)
+      return
+    }
+    if (c.kind !== 'group') return setPopup(null)
     const m = mentionAt(el.value, el.selectionStart)
     const items = m ? choices(m.query) : []
     setPopup(p => items.length ? { ...m, items, index: p && p.at === m.at ? Math.min(p.index, items.length - 1) : 0 } : null)
   }
 
   const pick = item => {
+    if (item.none) return setPopup(null)
     const el = box.current
-    const head = text.slice(0, popup.at) + '@' + item.name + ' '
+    const head = text.slice(0, popup.at) + (item.skill ? `用「${item.name}」技能，` : '@' + item.name + ' ')
     const next = head + text.slice(el.selectionStart).replace(/^ /, '')
     update(next)
     setPopup(null)
@@ -129,7 +147,7 @@ export function Composer({ c, busy }) {
       <${Glide}/>
       ${popup.items.map((it, i) => html`<button role="option" key=${it.id} aria-selected=${i === popup.index} data-on=${i === popup.index}
           onMouseDown=${e => { e.preventDefault(); pick(it) }} onMouseMove=${() => popup.index !== i && setPopup({ ...popup, index: i })}>
-        ${it.id === 'all' ? html`<span class="at">@</span>` : html`<${Avatar} id=${it.id} size=${24}/>`}
+        ${it.skill || it.none ? html`<span class="at"><${Icon} name="book" size=${16}/></span>` : it.id === 'all' ? html`<span class="at">@</span>` : html`<${Avatar} id=${it.id} size=${24}/>`}
         <span>${it.name}</span><span class="muted">${it.intro}</span>
       </button>`)}
     </div>`}</${Presence}>
@@ -139,10 +157,10 @@ export function Composer({ c, busy }) {
       <input type="file" multiple hidden ref=${picker} aria-label="选择附件" onChange=${e => { addFiles(c.id, e.target.files); e.target.value = ''; box.current.focus() }}/>
       <div class="paper"><div class="ink" ref=${under} aria-hidden="true">${paint()}${'\u200b'}</div>
       <textarea ref=${box} rows="1" value=${text} aria-label="消息"
-        placeholder=${c.kind === 'group' ? `交给${lead || '大家'}，或者 @ 某个成员` : `和${c.name}说点什么`}
+        placeholder=${c.kind === 'group' ? `交给${lead || '大家'}，@ 找成员，/ 用技能` : `和${c.name}说点什么，/ 用技能`}
         onInput=${e => { update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key} onPaste=${paste}
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
-        onClick=${refresh} onBlur=${() => setPopup(null)} onScroll=${e => { under.current.scrollTop = e.target.scrollTop }}></textarea></div>
+        onClick=${refresh} onBlur=${() => { asked.current++; setPopup(null) }} onScroll=${e => { under.current.scrollTop = e.target.scrollTop }}></textarea></div>
       <${Presence} ms=${180}>${busy && ready && html`<button class="halt" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><i></i></button>`}</${Presence}>
       <button class=${'go ' + mode} title=${mode === 'stop' ? '全部停止（⌘.）' : '发送（Enter）'} aria-label=${mode === 'stop' ? '停止' : '发送'}
         disabled=${mode === 'idle' || mode === 'send' && loading} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>

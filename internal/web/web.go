@@ -67,6 +67,12 @@ func (u *UI) call(method string, in request) (any, error) {
 		return map[string]any{"state": c.State(), "streams": c.Streams(), "host": u.Host != nil}, nil
 	case "messages":
 		return c.Messages(in.ChatID, in.Before)
+	case "search":
+		return c.Search(in.Text)
+	case "since":
+		return c.Since(in.ChatID, in.Before)
+	case "skillsFor":
+		return c.SkillsFor(in.ChatID, in.Text), nil
 	case "send":
 		return nil, c.Send(in.ChatID, in.Text, in.Files...)
 	case "upload":

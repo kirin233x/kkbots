@@ -1,7 +1,7 @@
 // 各种弹窗。
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
-import { store, set, act, bot, chat, ordered, select, toast } from './store.js'
-import { Icon, Modal, Segments, Stepper, Toggle, confirm, useForm } from './ui.js'
+import { store, set, act, bot, chat, name, ordered, select, toast, jump } from './store.js'
+import { Icon, Modal, Segments, Stepper, Toggle, confirm, time, useForm } from './ui.js'
 import { Avatar, Cluster } from './shape.js'
 import { Glide, Presence } from './motion.js'
 import { Looks } from './create.js'
@@ -197,7 +197,18 @@ function Log({ runId, live }) {
 function Switcher() {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
+  const [hits, setHits] = useState([])
   const q = query.trim().toLowerCase()
+  // 停下来一会儿再搜。一个字太宽，除非是汉字。
+  useEffect(() => {
+    if (q.length < 2 && !/[\u3400-\u9fff]/.test(q)) return setHits([])
+    let gone = false
+    const timer = setTimeout(async () => {
+      const out = await act('search', { text: q })
+      if (!gone && Array.isArray(out)) setHits(out.filter(h => chat(h.chatId)))
+    }, 140)
+    return () => { gone = true; clearTimeout(timer) }
+  }, [q])
   const commands = [
     { key: 'new-bot', name: '新建 bot', icon: 'plus', run: () => set({ modal: null, create: {} }) },
     { key: 'new-group', name: '新建群聊', icon: 'group', run: () => set({ modal: { type: 'group' } }) },
@@ -206,6 +217,10 @@ function Switcher() {
     { key: 'settings', name: '设置', icon: 'gear', run: () => set({ modal: { type: 'settings' } }) },
   ]
   const items = [...ordered().map(c => ({ key: c.id, name: c.name, chat: c, run: () => { close(); select(c.id) } })), ...commands].filter(x => x.name.toLowerCase().includes(q))
+  const first = items.length
+  for (const h of hits) items.push({ key: h.id, hit: h, name: h.text, run: () => { close(); jump(h) } })
+  const words = q.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const glow = text => words.length ? text.split(new RegExp(`(${words.join('|')})`, 'gi')).map((s, i) => i % 2 ? html`<mark>${s}</mark>` : s) : text
   const key = e => {
     if (e.isComposing || e.keyCode === 229) return
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
@@ -215,12 +230,13 @@ function Switcher() {
   const list = useRef()
   useEffect(() => { list.current?.querySelector('[data-on="true"]')?.scrollIntoView({ block: 'nearest' }) }, [index])
   return html`<${Modal} title="查找" onClose=${close} size="palette" bare=${true}>
-    <input class="find" autofocus placeholder="找会话，或者做点什么" aria-label="查找" value=${query} onInput=${e => { setQuery(e.target.value); setIndex(0) }} onKeyDown=${key}/>
+    <input class="find" autofocus placeholder="找会话、聊天记录，或者做点什么" aria-label="查找" value=${query} onInput=${e => { setQuery(e.target.value); setIndex(0) }} onKeyDown=${key}/>
     <div class="found" ref=${list}><${Glide}/>
-      ${items.map((x, i) => html`<button key=${x.key} data-on=${i === index} onMouseMove=${() => index !== i && setIndex(i)} onClick=${x.run}>
+      ${items.map((x, i) => x.hit ? html`${i === first && html`<h4 key="hits">聊天记录</h4>`}<button key=${x.key} class="hit" data-on=${i === index} onMouseMove=${() => index !== i && setIndex(i)} onClick=${x.run}>
+        <span class="hit-text">${glow(x.name)}</span><small>${name(x.hit.sender)} · ${chat(x.hit.chatId).name} · ${time(x.hit.created)}</small></button>` : html`<button key=${x.key} data-on=${i === index} onMouseMove=${() => index !== i && setIndex(i)} onClick=${x.run}>
         ${x.chat ? x.chat.kind === 'dm' ? html`<${Avatar} id=${x.chat.members[0]} size=${24}/>` : html`<${Cluster} ids=${x.chat.members} size=${24}/>` : html`<span class="glyph"><${Icon} name=${x.icon} size=${17}/></span>`}
         <span>${x.name}</span></button>`)}
-      ${!items.length && html`<p class="blank">没有叫这个的。</p>`}
+      ${!items.length && html`<p class="blank">没有找到。</p>`}
     </div>
   </${Modal}>`
 }

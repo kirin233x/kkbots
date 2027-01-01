@@ -313,8 +313,10 @@ function Messages({ c }) {
     ro.observe(column.current)
     ro.observe(box.current)
     const sent = () => { stick.current = true; follow() }
+    const leave = () => { stick.current = false }
     window.addEventListener('kkbots:sent', sent)
-    return () => { ro.disconnect(); cancelAnimationFrame(chase.current); window.removeEventListener('kkbots:sent', sent) }
+    window.addEventListener('kkbots:jump', leave)
+    return () => { ro.disconnect(); cancelAnimationFrame(chase.current); window.removeEventListener('kkbots:sent', sent); window.removeEventListener('kkbots:jump', leave) }
   }, [])
   useLayoutEffect(() => {
     // 加载更早的消息后保持原来看到的位置。

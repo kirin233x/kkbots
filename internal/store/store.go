@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/kirin233x/kkbots/internal/model"
 
@@ -158,6 +159,18 @@ func (s *Store) Before(chat string, before int64, limit int) ([]model.Message, e
 // After 返回 after 之后的消息，最多 limit 条最近的。
 func (s *Store) After(chat string, after int64, limit int) ([]model.Message, error) {
 	return s.messages(`SELECT seq, data FROM (SELECT seq, data FROM message WHERE chat = ? AND seq > ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`, chat, after, limit)
+}
+
+// Search 找正文或卡片里同时含有这些词的消息，新的在前。应用自己发的提示不算。
+func (s *Store) Search(words []string, limit int) ([]model.Message, error) {
+	const body = `(json_extract(data, '$.text') || ' ' || coalesce(json_extract(data, '$.card.title'), '') || ' ' || coalesce(json_extract(data, '$.card.detail'), ''))`
+	query := `SELECT seq, data FROM message WHERE json_extract(data, '$.kind') <> 'notice'`
+	var args []any
+	for _, w := range words {
+		query += ` AND ` + body + ` LIKE ? ESCAPE '\'`
+		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(w)+"%")
+	}
+	return s.messages(query+` ORDER BY seq DESC LIMIT ?`, append(args, limit)...)
 }
 
 // Message 按 id 取一条。
