@@ -214,6 +214,7 @@ export function draft(chatId, text) {
 
 function applyState(state) {
   store.state = state
+  for (const id of Object.keys(store.notes)) if (!state.tasks.some(t => t.id === id && t.status !== 'done')) setNotes(id, [])
   const running = new Set(state.runs.filter(r => r.status === 'running').map(r => r.id))
   for (const id of Object.keys(store.streams)) if (!running.has(id)) delete store.streams[id]
   for (const id of Object.keys(store.messages)) if (!state.chats.some(c => c.id === id)) delete store.messages[id]

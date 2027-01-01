@@ -6,7 +6,7 @@ import { Icon, Segments, Toggle, confirm, time } from './ui.js'
 import { Avatar, moodOf } from './shape.js'
 import { Items, Roll, useAutoHeight, useFocus } from './motion.js'
 import { Reply } from './cards.js'
-import { Changed, discard } from './changes.js'
+import { Changed, approve, discard, reject, rejectWith } from './changes.js'
 import { AddRoutine, Routines } from './routines.js'
 import { Mark, liveRun, taskState } from './status.js'
 import { Markdown } from './markdown.js'
@@ -36,8 +36,8 @@ function Task({ t, open, onToggle }) {
       ${t.result && html`<div class="result"><${Markdown} text=${t.result}/></div>`}
       <${Changed} t=${t} limit=${8}/>
       ${t.copy && html`<p class="faint copy-at">独立副本在 <span class="path">${t.copy.path}</span>${store.host && html`　<button class="link" onClick=${() => act('reveal', { id: t.id })}>打开</button>`}</p>`}
-      ${rejecting ? html`<${Reply} focus=${true} placeholder="哪里不行？" action="打回" danger=${true} onSend=${async text => { if (await act('rejectTask', { id: t.id, text })) setRejecting(false) }} onCancel=${() => setRejecting(false)}/>` : html`<div class="actions">
-        ${t.status === 'review' && html`<button class="primary" disabled=${t.merging} onClick=${() => act('approveTask', { id: t.id })}>${t.merging ? '正在合并…' : '通过'}</button><button disabled=${t.merging} onClick=${() => setRejecting(true)}>打回</button>`}
+      ${rejecting ? html`<${Reply} focus=${true} ...${rejectWith(t)} danger=${true} onSend=${async text => { if (await reject(t, text)) setRejecting(false) }} onCancel=${() => setRejecting(false)}/>` : html`<div class="actions">
+        ${t.status === 'review' && html`<button class="primary" disabled=${t.merging} onClick=${() => approve(t)}>${t.merging ? '正在合并…' : '通过'}</button><button disabled=${t.merging} onClick=${() => setRejecting(true)}>打回</button>`}
         ${!live && t.status !== 'done' && t.changes?.length > 0 && html`<button class="quiet" disabled=${t.merging} onClick=${() => discard(t)}>不要了</button>`}
         ${card && html`<button class="primary" onClick=${jump}>去处理</button>`}
         ${!live && !card && (t.status === 'todo' || t.status === 'waiting') && html`<button onClick=${() => act('startTask', { id: t.id })}>开始</button>`}

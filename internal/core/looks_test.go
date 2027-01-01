@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kirin233x/kkbots/internal/backend"
 	"github.com/kirin233x/kkbots/internal/model"
 	"github.com/kirin233x/kkbots/internal/policy"
 )
@@ -63,6 +64,7 @@ func TestLookAround(t *testing.T) {
 		if c.obs.Check(policy.Call{Tool: "Bash", Command: "git log -3"}).Action != policy.Allow {
 			t.Error("该让它看")
 		}
+		backend.Report(c.obs, backend.Quota{Windows: []backend.Window{{Name: "本周", Used: 7}}})
 		return reply.Load().(string), nil
 	})
 	h.send("@开发 帮我想想登录")
@@ -71,6 +73,9 @@ func TestLookAround(t *testing.T) {
 	out, err := h.c.LookAround(dev)
 	must(t, err)
 	list := h.ideas()
+	if q := h.c.State().Quotas["claude"]; len(q.Windows) != 1 {
+		t.Fatal("看的时候报的额度也要收", q)
+	}
 	if out.Found != 2 || len(list) != 2 || list[0].ChatID != "dm-"+dev || len(h.c.State().Tasks) != 0 {
 		t.Fatal(out, list)
 	}

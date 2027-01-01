@@ -58,7 +58,13 @@ var secret = regexp.MustCompile(`(?i)(sk-[a-z0-9_-]{16,}|gh[pousr]_[a-z0-9]{20,}
 func (c *Core) memoryPath(bot string) string { return filepath.Join(c.botDir(bot), "MEMORY.md") }
 
 // silent 是整理时用的观察者：什么工具都不让用。
-type silent struct{}
+type silent struct {
+	c     *Core
+	meter string
+}
+
+// Quota 让它顺便收额度。
+func (s silent) Quota(q backend.Quota) { s.c.keepQuota(s.meter, q) }
 
 func (silent) Session(string) {}
 func (silent) Delta(string)   {}
@@ -246,7 +252,10 @@ func (c *Core) tidy(ctx context.Context, u *upkeep, bot model.Bot, be backend.Ba
 	}
 	req.Prompt = fmt.Sprintf(tidyRules, upkeepRunes, show(before, "（空）"), show(said, "（没有）"))
 	req.Trigger = "整理记忆"
-	res, err := be.Run(ctx, req, silent{})
+	c.mu.Lock()
+	meter := c.quotaKey(bot.Backend)
+	c.mu.Unlock()
+	res, err := be.Run(ctx, req, silent{c, meter})
 	if err != nil {
 		return err
 	}

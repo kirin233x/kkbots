@@ -281,7 +281,10 @@ func (c *Core) look(ctx context.Context, u *look, bot model.Bot, be backend.Back
 		said = "（没有）"
 	}
 	req.Prompt = fmt.Sprintf(lookRules, bot.Workdir, lookIdeas, show(open), show(before), said)
-	res, err := be.Run(ctx, req, looker{env: env})
+	c.mu.Lock()
+	meter := c.quotaKey(bot.Backend)
+	c.mu.Unlock()
+	res, err := be.Run(ctx, req, looker{silent{c, meter}, env})
 	if err != nil {
 		return nil, err
 	}

@@ -69,6 +69,27 @@ function review(notes, text) {
   return [text.trim(), '逐行意见（逐条改，做完逐条说明）：\n' + list.join('\n')].filter(Boolean).join('\n\n')
 }
 
+const noted = t => store.notes[t.id] || []
+
+// 三个地方都能打回和通过（差异窗口、聊天卡片、任务面板），写好的逐行意见都要带上。
+export const rejectWith = t => {
+  const n = noted(t).length
+  return { placeholder: n ? '再总的说一句（可以不写）' : '哪里不行？会带着这句话接着改', action: n ? `打回，带上 ${n} 条意见` : '打回' }
+}
+
+export async function reject(t, text) {
+  const notes = noted(t)
+  if (!await act('rejectTask', { id: t.id, text: notes.length ? review(notes, text) : text })) return false
+  setNotes(t.id, [])
+  return true
+}
+
+export async function approve(t) {
+  const n = noted(t).length
+  if (n && !await confirm('还有意见没发出去', `写了 ${n} 条意见。通过的话，这些意见会丢掉。`, '还是通过', true)) return
+  if (await act('approveTask', { id: t.id })) setNotes(t.id, [])
+}
+
 function NoteBox({ note, onSave, onCancel }) {
   const [text, setText] = useState(note.text || '')
   const field = useFocus()
@@ -152,18 +173,10 @@ export function Changes({ taskId, first, close }) {
   }
   const dirs = new Set(files.map(f => f.dir)).size
   const notes = store.notes[t.id] || []
-  const send = async text => {
-    if (!await act('rejectTask', { id: t.id, text: notes.length ? review(notes, text) : text })) return
-    setNotes(t.id, [])
-    close()
-  }
-  const approve = async () => {
-    if (notes.length && !await confirm('还有意见没发出去', `写了 ${notes.length} 条意见。通过的话，这些意见会丢掉。`, '还是通过', true)) return
-    if (await act('approveTask', { id: t.id })) setNotes(t.id, [])
-  }
+  const send = async text => { if (await reject(t, text)) close() }
   return html`<${Modal} title="改了什么" onClose=${close} size="changes" head=${html`<h2>${t.title}</h2>`} footer=${html`<div class="foot-in" ref=${foot}>
-      ${rejecting ? html`<${Reply} focus=${true} placeholder=${notes.length ? '再总的说一句（可以不写）' : '哪里不行？会带着这句话接着改'} action=${notes.length ? `打回，带上 ${notes.length} 条意见` : '打回'} danger=${true} onSend=${send} onCancel=${() => setRejecting(false)}/>`
-      : html`<div class="actions">${t.status === 'review' && html`<button class="primary" disabled=${t.merging} onClick=${approve}>${t.merging ? '正在合并…' : '通过'}</button>
+      ${rejecting ? html`<${Reply} focus=${true} ...${rejectWith(t)} danger=${true} onSend=${send} onCancel=${() => setRejecting(false)}/>`
+      : html`<div class="actions">${t.status === 'review' && html`<button class="primary" disabled=${t.merging} onClick=${() => approve(t)}>${t.merging ? '正在合并…' : '通过'}</button>
         <button disabled=${t.merging} onClick=${() => setRejecting(true)}>${notes.length ? `打回（${notes.length} 条意见）` : '打回'}</button>`}
         <button class="quiet" disabled=${t.merging} onClick=${() => discard(t)}>不要了</button>
         <span class="spacer"></span>
