@@ -66,7 +66,10 @@ func (c *Core) tick() {
 	const step = 100 * time.Millisecond
 	t := time.NewTicker(step)
 	defer t.Stop()
-	for {
+	for n := 0; ; n++ {
+		if n%50 == 0 || c.opt.Now != nil { // 5 秒看一次有没有到点的
+			c.due()
+		}
 		select {
 		case <-c.stop:
 			return

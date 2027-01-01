@@ -7,6 +7,7 @@ import { Avatar, moodOf } from './shape.js'
 import { Items, Roll, useAutoHeight, useFocus } from './motion.js'
 import { Reply } from './cards.js'
 import { Changed, discard } from './changes.js'
+import { AddRoutine, Routines } from './routines.js'
 import { Mark, liveRun, taskState } from './status.js'
 import { Markdown } from './markdown.js'
 
@@ -98,8 +99,9 @@ function Tasks({ c }) {
   }, [target])
   const groups = [['ask', '等你'], ['run', '进行中'], ['', '待办'], ['ok', '完成']].map(([k, label]) => [k, label, tasks.filter(t => tone.get(t.id) === k)])
   return html`<div class="panel-body">
-    <div ref=${top}>${adding ? html`<${NewTask} c=${c} onDone=${() => setAdding(false)}/>` : html`<button class="add" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${16}/>新建任务</button>`}</div>
-    ${!tasks.length && !adding && html`<p class="blank">要花时间的事会出现在这里。</p>`}
+    <div ref=${top}>${adding ? html`<${NewTask} c=${c} onDone=${() => setAdding(false)}/>` : html`<button class="add" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${16}/>新建任务</button><${AddRoutine} c=${c}/>`}</div>
+    <${Routines} c=${c}/>
+    ${!tasks.length && !adding && !store.state.routines?.some(r => r.chatId === c.id) && html`<p class="blank">要花时间的事会出现在这里。</p>`}
     ${groups.map(([k, label, list]) => html`<section key=${label} class=${'group' + (list.length ? '' : ' none')} aria-label=${label}>
       ${list.length > 0 && html`<h4>${label}<span>${list.length}</span></h4>`}
       <${Items} items=${list} render=${t => html`<${Task} t=${t} open=${open === t.id} onToggle=${() => setOpen(open === t.id ? null : t.id)}/>`}/>

@@ -129,6 +129,7 @@ function Mine({ m, names, isNew }) {
 // Dispatch 是分工单：把连着派出去的几件事合成一张，状态跟着任务实时变。点一行去看那件事。
 function Dispatch({ items, head, isNew, chatId }) {
   const creator = items[0].creator
+  const timer = items[0].by === '定时'
   const mine = creator === 'user' || !creator && items[0].by === store.state.settings.userName
   const states = items.map(x => x.task && taskState(x.task))
   const count = tone => states.filter(s => s?.tone === tone).length
@@ -147,7 +148,7 @@ function Dispatch({ items, head, isNew, chatId }) {
     <div class="say">
       ${head && !mine && html`<div class="who"><b>${bot(creator)?.name || items[0].by}</b></div>`}
       <section class="jobs" aria-label="分工">
-        <header><span>${mine ? '你' : ''}分派了 ${total} 个任务</span><span class=${'state ' + sum[0]}><${Roll} text=${sum[1]}/></span></header>
+        <header><span>${timer ? '定时任务到点了' : `${mine ? '你' : ''}分派了 ${total} 个任务`}</span><span class=${'state ' + sum[0]}><${Roll} text=${sum[1]}/></span></header>
         ${items.map((x, i) => {
           const t = x.task, s = states[i], id = t?.assignee
           return html`<button class="job" key=${x.num} disabled=${!t} title=${t ? `#${x.num} ${x.title}` : '这个任务已经删了'} onClick=${() => set({ panel: 'tasks', task: t.id })}>

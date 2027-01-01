@@ -56,6 +56,7 @@ const (
 	Permission MessageKind = "permission"
 	Question   MessageKind = "question"
 	Proposal   MessageKind = "proposal"
+	Schedule   MessageKind = "schedule" // 提议一个定时任务
 	Limit      MessageKind = "limit"
 	Timeout    MessageKind = "timeout"
 	Review     MessageKind = "review"
@@ -78,6 +79,25 @@ type Card struct {
 	Category string   `json:"category,omitempty"`
 	Options  []string `json:"options,omitempty"`
 	Answer   string   `json:"answer,omitempty"`
+	Routine  *Routine `json:"routine,omitempty"`
+}
+
+// Routine 是定时任务。Every、Date、Days+Time 三选一。
+type Routine struct {
+	ID       string    `json:"id"`
+	ChatID   string    `json:"chatId"`
+	BotID    string    `json:"botId"`
+	Title    string    `json:"title"`
+	Detail   string    `json:"detail"`
+	Time     string    `json:"time,omitempty"`  // 09:00，本机时间
+	Days     []int     `json:"days,omitempty"`  // 0 是周日，空表示每天
+	Date     string    `json:"date,omitempty"`  // 只做一次的日期
+	Every    int       `json:"every,omitempty"` // 每隔几小时
+	On       bool      `json:"on"`
+	Next     time.Time `json:"next,omitzero"`
+	Last     time.Time `json:"last,omitzero"`
+	LastTask string    `json:"lastTask,omitempty"`
+	Created  time.Time `json:"created"`
 }
 
 // Attachment 是一个图片或文件。
@@ -168,6 +188,7 @@ type Task struct {
 	Reported    bool       `json:"reported"`
 	Changes     []Change   `json:"changes,omitempty"` // 改了哪些文件
 	Copy        *Copy      `json:"copy,omitempty"`    // 在独立副本里做
+	Routine     string     `json:"routine,omitempty"` // 哪个定时任务建的
 	Dropped     bool       `json:"dropped,omitempty"` // 用户没有采用，改动退回了
 	InPlace     bool       `json:"inPlace,omitempty"` // 建不了副本，直接在原目录做
 	Merging     bool       `json:"merging,omitempty"` // 正在合进去或退回来，只在界面快照里有

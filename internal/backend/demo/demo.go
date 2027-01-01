@@ -195,6 +195,11 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return d.say(ctx, obs, "[静默]")
 	case has("附件", "看图"):
 		return d.say(ctx, obs, fmt.Sprintf("收到 %d 个附件，其中 %d 张图。", strings.Count(req.Prompt, "附件「"), len(req.Images)))
+	case has("每天", "定时"):
+		if err := tool(req, "propose_routine", map[string]string{"title": "整理昨天的变化", "detail": "看看工作目录昨天改了什么，写成三句话。", "time": "09:00", "days": "工作日", "assignee": "助理"}); err != nil {
+			return none, err
+		}
+		return d.say(ctx, obs, "可以，点一下就定好了。")
 	case has("问我"):
 		if err := tool(req, "ask_user", map[string]any{"question": "登录失败几次后锁定账号？", "options": []string{"3 次", "5 次", "不锁定"}}); err != nil {
 			return none, err

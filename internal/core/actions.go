@@ -214,6 +214,17 @@ func (c *Core) AnswerCard(id string, yes bool, text string) error {
 					return err
 				}
 			}
+		case model.Schedule:
+			if yes && m.Card.Routine != nil {
+				r := *m.Card.Routine
+				if err := c.checkRoutine(&r); err != nil {
+					return err
+				}
+				r.ID, r.Created, r.On = newID("s"), time.Now(), true
+				r.Next = nextTime(&r, c.now())
+				c.routines[r.ID] = &r
+				b.put("routine", r.ID, &r)
+			}
 		case model.Limit:
 			c.answerLimit(b, card.RootID, yes)
 		case model.Timeout:
@@ -660,6 +671,12 @@ func (c *Core) deleteChat(b *batch, chat *model.Chat) {
 	}
 	b.wipe = append(b.wipe, chat.ID)
 	c.dropFiles(b, chat.ID)
+	for id, r := range c.routines {
+		if r.ChatID == chat.ID {
+			delete(c.routines, id)
+			b.del("routine", id)
+		}
+	}
 	delete(c.chats, chat.ID)
 	b.del("chat", chat.ID)
 }
@@ -680,6 +697,12 @@ func (c *Core) DeleteBot(id string) error {
 			if r.BotID == id && (r.Status == model.Queued || r.Status == model.Held) {
 				r.Status = model.Stopped
 				b.put("run", r.ID, r)
+			}
+		}
+		for key, r := range c.routines {
+			if r.BotID == id {
+				delete(c.routines, key)
+				b.del("routine", key)
 			}
 		}
 		var gone []*model.Task

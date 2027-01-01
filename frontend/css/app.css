@@ -691,6 +691,24 @@ input.name:focus-visible, input.intro:focus-visible, input.bare:focus-visible, t
 .task-archive { margin-top: 12px; overflow-wrap: anywhere; }
 .task-archive summary { color: var(--muted); cursor: pointer; }
 
+/* ---- 定时 ---- */
+.routine { display: flex; align-items: center; gap: 8px; padding-right: 10px; border-radius: var(--r2); }
+.routine:hover { background: var(--fill); }
+.routine-main { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; height: auto; padding: 8px 0 8px 10px; background: none; text-align: left; font-weight: 400; white-space: normal; }
+.routine-main:hover:not(:disabled) { background: none; }
+.routine-main .icon { color: var(--muted); margin-top: 3px; flex: none; }
+.routine-main span { min-width: 0; display: grid; gap: 1px; }
+.routine-main b { font-weight: 400; font-size: var(--f3); color: var(--text); overflow-wrap: anywhere; }
+.routine-main small { font-size: var(--f2); color: var(--muted); }
+.routine.off b { color: var(--muted); }
+.routine-form .lead { font-size: var(--f5); padding: 4px 0 8px; width: 100%; }
+.routine-form textarea { width: 100%; }
+.routine-form input[type="date"], .routine-form input[type="time"] { width: auto; height: 32px; padding: 0 12px; border-radius: 99px; background: var(--fill); font-variant-numeric: tabular-nums; }
+.days { display: flex; gap: 4px; }
+.days button { width: 32px; height: 32px; padding: 0; background: var(--fill); font-weight: 400; }
+.days button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.danger-text { color: var(--danger); }
+
 /* ---- 附件 ---- */
 .tray { flex: 1 0 100%; order: -1; display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 4px 8px; max-height: 176px; overflow: auto; }
 .pack { display: inline-flex; align-items: center; gap: 8px; max-width: 240px; height: 48px; padding: 0 12px 0 6px; border-radius: var(--r2); background: var(--fill); color: var(--text); font-weight: 400; text-decoration: none; text-align: left; }

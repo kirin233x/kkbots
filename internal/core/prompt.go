@@ -92,6 +92,8 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 - ask_user {"question": "…", "options": ["可选项1", "可选项2"]}
 - remember {"text": "…"} 记到只属于你的记忆；forget {"text": "原文或其中一段"}
 - share_file {"path": "文件路径", "text": "一句说明，可省略"} 把做好的文件（图片、文档、表格、网页）发到聊天里给用户看
+- propose_routine {"title": "做什么", "detail": "具体要求", "time": "09:00", "days": "每天 | 工作日 | 1,3,5"} 提议一个定时任务，用户同意后到点会自动建任务。也可以用 "every_hours": 3 或 "date": "2027-01-31"（只做一次）。用户说「每天」「到点提醒」「以后都」这类要求时用它，不要自己写 cron
+- list_routines {} 看这个会话的定时任务；pause_routine {"title": "…"} 暂停一个
 - propose_common {"text": "…"} 提议一条所有成员都该知道的事，用户同意后才写入
 
 # 记忆和文件
@@ -194,6 +196,8 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 	if r.Note != "" {
 		fmt.Fprintf(&b, "\n\n%s", r.Note)
 	}
+	now := c.now()
+	fmt.Fprintf(&b, "\n\n（现在是 %s 周%s）", now.Format("2006-01-02 15:04"), weekdays[now.Weekday()])
 	text := trigger.Text
 	if task != nil {
 		text = task.Title + "\n" + task.Detail

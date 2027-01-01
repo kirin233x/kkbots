@@ -51,6 +51,7 @@ type harness struct {
 	f    *fake
 	dir  string
 	work string
+	now  func() time.Time
 }
 
 type runner struct{ h *harness }
@@ -86,7 +87,7 @@ func (r runner) Run(ctx context.Context, req backend.Request, obs backend.Observ
 }
 
 func (h *harness) open() {
-	c, err := Open(Options{DataDir: h.dir, Workdir: h.work, Minute: 300 * time.Millisecond, ToolBin: "/opt/kkbots",
+	c, err := Open(Options{DataDir: h.dir, Workdir: h.work, Now: h.now, Minute: 300 * time.Millisecond, ToolBin: "/opt/kkbots",
 		BaseEnv: []string{"HOME=" + h.dir + "-home"}, Backends: map[string]backend.Backend{"claude": runner{h}}})
 	if err != nil {
 		h.t.Fatal(err)

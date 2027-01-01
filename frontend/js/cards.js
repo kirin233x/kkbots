@@ -10,12 +10,13 @@ const done = {
   permission: { yes: '已允许', no: '已拒绝' },
   question: { yes: '已回答', no: '没有回答' },
   proposal: { yes: '已写入通识', no: '没有写入' },
+  schedule: { yes: '定好了', no: '没有定' },
   limit: { yes: '已放行', no: '已停在这里' },
   timeout: { yes: '接着做了', no: '先放着' },
   review: { yes: '已通过', no: '已打回', merged: '已合并至', dropped: '没有采用' },
 }
 
-const label = { permission: '需要你点头', question: '想问你', proposal: '想写进通识', limit: '先停一下', timeout: '没做完', review: '等你验收' }
+const label = { permission: '需要你点头', question: '想问你', proposal: '想写进通识', schedule: '想定时做', limit: '先停一下', timeout: '没做完', review: '等你验收' }
 
 // Reply 是一行输入加按钮，拒绝、打回、回答都用它。
 export function Reply({ placeholder, action, danger, busy, need, onSend, onCancel, cancel = '取消', focus }) {
@@ -71,6 +72,11 @@ export function Card({ m, inChat, near }) {
       title = '以后所有成员都会记得这条'
       body = html`<textarea rows="2" value=${draft} onInput=${e => setDraft(e.target.value)} aria-label="通识内容"></textarea>`
       actions = html`<button class="primary" disabled=${busy || !draft.trim()} onClick=${() => answer(true, draft)}>写入</button>
+        <button disabled=${busy} onClick=${() => answer(false)}>不用</button>`
+      break
+    case 'schedule':
+      body = html`<p class="muted">${c.detail}</p>${c.routine?.detail && html`<p>${c.routine.detail}</p>`}`
+      actions = html`<button class="primary" disabled=${busy} onClick=${() => answer(true)}>就这么定</button>
         <button disabled=${busy} onClick=${() => answer(false)}>不用</button>`
       break
     case 'limit':

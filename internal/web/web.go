@@ -56,6 +56,7 @@ type request struct {
 	Leader   string         `json:"leader"`
 	Settings model.Settings `json:"settings"`
 	Files    []string       `json:"files"`
+	Routine  model.Routine  `json:"routine"`
 	Data     []byte         `json:"data"` // base64，macOS 的网页视图传不了二进制请求体
 }
 
@@ -97,6 +98,15 @@ func (u *UI) call(method string, in request) (any, error) {
 		return nil, c.DiscardTask(in.ID)
 	case "diff":
 		return c.Diff(in.ID, int(in.Before), in.File)
+	case "saveRoutine":
+		id, err := c.SaveRoutine(in.Routine)
+		return map[string]string{"id": id}, err
+	case "switchRoutine":
+		return nil, c.SwitchRoutine(in.ID, in.Yes)
+	case "deleteRoutine":
+		return nil, c.DeleteRoutine(in.ID)
+	case "runRoutine":
+		return nil, c.RunRoutine(in.ID)
 	case "startTask":
 		return nil, c.StartTask(in.ID)
 	case "stopTask":

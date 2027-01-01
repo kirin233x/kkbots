@@ -10,21 +10,27 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kirin233x/kkbots/internal/model"
 )
 
 type toolArgs struct {
-	Title    string   `json:"title"`
-	Detail   string   `json:"detail"`
-	Assignee string   `json:"assignee"`
-	Num      int      `json:"num"`
-	Status   string   `json:"status"`
-	Note     string   `json:"note"`
-	Text     string   `json:"text"`
-	Path     string   `json:"path"`
-	Question string   `json:"question"`
-	Options  []string `json:"options"`
+	Title    string `json:"title"`
+	Detail   string `json:"detail"`
+	Assignee string `json:"assignee"`
+	Num      int    `json:"num"`
+	Status   string `json:"status"`
+	Note     string `json:"note"`
+	Text     string `json:"text"`
+	Path     string `json:"path"`
+
+	Time       string   `json:"time"`
+	Days       string   `json:"days"`
+	Date       string   `json:"date"`
+	EveryHours int      `json:"every_hours"`
+	Question   string   `json:"question"`
+	Options    []string `json:"options"`
 }
 
 // Tool 执行一条 bot 命令，返回给 bot 看的文字。
@@ -231,6 +237,34 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 			return "", err
 		}
 		return fmt.Sprintf("删了 %d 条", len(lines)-len(kept)), nil
+
+	case "propose_routine":
+		return c.proposeRoutine(b, r, chat, bot, in)
+
+	case "list_routines":
+		var lines []string
+		for _, x := range c.chatRoutines(chat.ID) {
+			state := "下次 " + x.Next.Format("1月2日 15:04")
+			if !x.On {
+				state = "已暂停"
+			}
+			lines = append(lines, fmt.Sprintf("「%s」%s，交给%s，%s", x.Title, whenText(x), c.botName(x.BotID), state))
+		}
+		if len(lines) == 0 {
+			return "这个会话还没有定时任务", nil
+		}
+		return strings.Join(lines, "\n"), nil
+
+	case "pause_routine":
+		for _, x := range c.chatRoutines(chat.ID) {
+			if x.On && x.Title == strings.TrimSpace(in.Title) {
+				x.On, x.Next = false, time.Time{}
+				b.put("routine", x.ID, x)
+				c.notice(b, chat.ID, fmt.Sprintf("%s 暂停了定时「%s」", bot.Name, x.Title))
+				return "已暂停，用户可以在任务面板里恢复", nil
+			}
+		}
+		return "", errors.New("没有正在生效的同名定时任务，先用 list_routines 看看")
 
 	case "propose_common":
 		if text == "" {
