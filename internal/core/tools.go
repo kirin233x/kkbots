@@ -18,6 +18,8 @@ import (
 type toolArgs struct {
 	Title    string `json:"title"`
 	Name     string `json:"name"`
+	Intro    string `json:"intro"`
+	Soul     string `json:"soul"`
 	Detail   string `json:"detail"`
 	Assignee string `json:"assignee"`
 	Num      int    `json:"num"`
@@ -241,6 +243,9 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 			return "", err
 		}
 		return fmt.Sprintf("删了 %d 条", len(lines)-len(kept)), nil
+
+	case "propose_bot":
+		return c.proposeBot(b, r, chat, bot, in)
 
 	case "propose_skill":
 		return c.proposeSkill(b, r, chat, bot, in.Name)

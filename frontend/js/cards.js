@@ -11,13 +11,14 @@ const done = {
   question: { yes: '已回答', no: '没有回答' },
   proposal: { yes: '已写入通识', no: '没有写入' },
   skill: { yes: '大家都能用了', no: '没有共享' },
+  newbot: { yes: '建好了', no: '没有新建' },
   schedule: { yes: '定好了', no: '没有定' },
   limit: { yes: '已放行', no: '已停在这里' },
   timeout: { yes: '接着做了', no: '先放着' },
   review: { yes: '已通过', no: '已打回', merged: '已合并至', dropped: '没有采用' },
 }
 
-const label = { permission: '需要你点头', question: '想问你', proposal: '想写进通识', schedule: '想定时做', skill: '想共享一个技能', limit: '先停一下', timeout: '没做完', review: '等你验收' }
+const label = { permission: '需要你点头', question: '想问你', proposal: '想写进通识', schedule: '想定时做', skill: '想共享一个技能', newbot: '想新建一个 bot', limit: '先停一下', timeout: '没做完', review: '等你验收' }
 
 // Reply 是一行输入加按钮，拒绝、打回、回答都用它。
 export function Reply({ placeholder, action, danger, busy, need, onSend, onCancel, cancel = '取消', focus }) {
@@ -78,6 +79,11 @@ export function Card({ m, inChat, near }) {
     case 'skill':
       body = html`<p class="muted">${c.detail || '没写什么时候用'}</p>`
       actions = html`<button class="primary" disabled=${busy} onClick=${() => answer(true)}>给大家用</button>
+        <button disabled=${busy} onClick=${() => answer(false)}>不用</button>`
+      break
+    case 'newbot':
+      body = html`<p class="muted">${c.detail}</p><details class="soul"><summary>它的人格</summary><pre>${c.soul}</pre></details>`
+      actions = html`<button class="primary" disabled=${busy} onClick=${() => answer(true)}>${store.state.chats.find(x => x.id === m.chatId)?.kind === 'group' ? '新建并拉进群' : '新建'}</button>
         <button disabled=${busy} onClick=${() => answer(false)}>不用</button>`
       break
     case 'schedule':

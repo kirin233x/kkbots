@@ -97,6 +97,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 - share_file {"path": "文件路径", "text": "一句说明，可省略"} 把做好的文件（图片、文档、表格、网页）发到聊天里给用户看
 - propose_routine {"title": "做什么", "detail": "具体要求", "time": "09:00", "days": "每天 | 工作日 | 1,3,5"} 提议一个定时任务，用户同意后到点会自动建任务。也可以用 "every_hours": 3 或 "date": "2027-01-31"（只做一次）。用户说「每天」「到点提醒」「以后都」这类要求时用它，不要自己写 cron
 - propose_skill {"name": "技能名"} 提议把你的一个技能给所有成员用，用户同意后生效
+- propose_bot {"name": "名字", "intro": "一句话说清负责什么", "soul": "怎么做事、绝不做什么，Markdown"} 提议新建一个成员，用户同意后才建，会加进这个群。只在现有成员都不合适、这类活以后还会有时才提
 - list_routines {} 看这个会话的定时任务；pause_routine {"title": "…"} 暂停一个
 - propose_common {"text": "…"} 提议一条所有成员都该知道的事，用户同意后才写入
 

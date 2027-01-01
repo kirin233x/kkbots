@@ -1,0 +1,8 @@
+{
+ "kind": "kkbots-bot",
+ "version": 1,
+ "name": "测试",
+ "avatar": "shape:cookie",
+ "color": "#3a9fcd",
+ "intro": "写测试、复现问题"
+}

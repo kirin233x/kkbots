@@ -31,6 +31,17 @@ func (c *Core) skillsDir(owner string) string {
 	return filepath.Join(c.botDir(owner), "skills")
 }
 
+// summary 取出技能什么时候用。没写就用正文第一行。
+func summary(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "description:")), `"'`)
+		if line != "" && line != "---" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "name:") {
+			return clip(line, 120)
+		}
+	}
+	return ""
+}
+
 func (c *Core) skills(owner string) []Skill {
 	out := []Skill{}
 	dir := c.skillsDir(owner)
@@ -41,15 +52,7 @@ func (c *Core) skills(owner string) []Skill {
 		if data == "" {
 			continue
 		}
-		s := Skill{Name: e.Name(), Path: path, Shared: owner == ""}
-		for _, line := range strings.Split(data, "\n") {
-			line = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "description:")), `"'`)
-			if line != "" && line != "---" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "name:") {
-				s.Summary = clip(line, 120)
-				break
-			}
-		}
-		out = append(out, s)
+		out = append(out, Skill{Name: e.Name(), Path: path, Shared: owner == "", Summary: summary(data)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

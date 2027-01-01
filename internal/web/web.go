@@ -29,6 +29,8 @@ type Host interface {
 	PickDirectory() (string, error)
 	Reveal(path string) error
 	OpenFile(path string) error
+	// SaveFile 让用户选地方存下来，取消时返回空路径。
+	SaveFile(name string, data []byte) (string, error)
 }
 
 // UI 是界面接口。
@@ -135,7 +137,20 @@ func (u *UI) call(method string, in request) (any, error) {
 		return nil, c.StopTask(in.ID)
 	case "deleteTask":
 		return nil, c.DeleteTask(in.ID)
+	case "templates":
+		return c.Templates()
+	case "inspectBot":
+		return c.InspectPack(in.Data)
+	case "importBot":
+		id, err := c.ImportBot(in.Data, in.Bot, in.Yes)
+		return map[string]string{"id": id}, err
+	case "exportBot":
+		return u.export(in.ID, in.Yes)
 	case "createBot":
+		if in.Name != "" {
+			id, err := c.CreateFromTemplate(in.Name, in.Bot)
+			return map[string]string{"id": id}, err
+		}
 		id, err := c.CreateBot(in.Bot, in.Soul)
 		return map[string]string{"id": id}, err
 	case "updateBot":
@@ -212,6 +227,19 @@ func (u *UI) reveal(id string) error {
 		}
 	}
 	return errors.New("找不到要打开的目录")
+}
+
+// export 桌面版弹保存框，网页版把内容交给页面去下载。
+func (u *UI) export(id string, memory bool) (any, error) {
+	name, data, dropped, err := u.Core.ExportBot(id, memory)
+	if err != nil {
+		return nil, err
+	}
+	if u.Host == nil {
+		return map[string]any{"name": name, "data": data, "dropped": dropped}, nil
+	}
+	path, err := u.Host.SaveFile(name, data)
+	return map[string]any{"path": path, "dropped": dropped}, err
 }
 
 const cookie = "kkbots"

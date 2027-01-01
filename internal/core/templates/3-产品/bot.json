@@ -1,0 +1,8 @@
+{
+ "kind": "kkbots-bot",
+ "version": 1,
+ "name": "产品",
+ "avatar": "shape:bloom",
+ "color": "#e06d95",
+ "intro": "梳理需求、写验收标准"
+}

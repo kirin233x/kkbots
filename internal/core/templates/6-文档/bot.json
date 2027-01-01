@@ -1,0 +1,18 @@
+{
+ "kind": "kkbots-bot",
+ "version": 1,
+ "name": "文档",
+ "avatar": "shape:square",
+ "color": "#2f9e80",
+ "intro": "让文档跟上代码",
+ "routines": [
+  {
+   "title": "检查文档过没过时",
+   "detail": "按「核对文档」技能检查一遍，只列出来，不改。",
+   "time": "10:00",
+   "days": [
+    3
+   ]
+  }
+ ]
+}

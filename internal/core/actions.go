@@ -214,6 +214,12 @@ func (c *Core) AnswerCard(id string, yes bool, text string) error {
 					return err
 				}
 			}
+		case model.NewBot:
+			if yes {
+				if err := c.answerNewBot(b, card, m); err != nil {
+					return err
+				}
+			}
 		case model.ShareSkill:
 			if yes {
 				if err := c.moveSkill(card.BotID, m.Card.Title); err != nil {
@@ -608,30 +614,34 @@ func (c *Core) directChat(b *batch, bot *model.Bot) {
 }
 
 // CreateBot 新建 bot，返回它的 id。soul 为空时用模板。
-func (c *Core) CreateBot(in BotInput, soul string) (string, error) {
-	var id string
-	err := c.do(func(b *batch) error {
-		if err := c.checkBot("", &in); err != nil {
-			return err
-		}
-		bot := &model.Bot{ID: newID("b"), Name: in.Name, Avatar: in.Avatar, Color: in.Color, Intro: in.Intro,
-			Backend: in.Backend, Model: in.Model, Effort: in.Effort, Workdir: in.Workdir, Created: time.Now()}
-		if strings.TrimSpace(soul) == "" {
-			soul = starterSoul(bot.Name, bot.Intro)
-		}
-		if err := c.ensureDirs(*bot); err != nil {
-			return err
-		}
-		if err := writeFile(filepath.Join(c.botDir(bot.ID), "SOUL.md"), soul); err != nil {
-			return err
-		}
-		id = bot.ID
-		c.bots[id] = bot
-		b.put("bot", id, bot)
-		c.directChat(b, bot)
-		return nil
+func (c *Core) CreateBot(in BotInput, soul string) (id string, err error) {
+	err = c.do(func(b *batch) error {
+		id, err = c.createBot(b, in, soul)
+		return err
 	})
 	return id, err
+}
+
+// createBot 需要持有锁。
+func (c *Core) createBot(b *batch, in BotInput, soul string) (string, error) {
+	if err := c.checkBot("", &in); err != nil {
+		return "", err
+	}
+	bot := &model.Bot{ID: newID("b"), Name: in.Name, Avatar: in.Avatar, Color: in.Color, Intro: in.Intro,
+		Backend: in.Backend, Model: in.Model, Effort: in.Effort, Workdir: in.Workdir, Created: time.Now()}
+	if strings.TrimSpace(soul) == "" {
+		soul = starterSoul(bot.Name, bot.Intro)
+	}
+	if err := c.ensureDirs(*bot); err != nil {
+		return "", err
+	}
+	if err := writeFile(filepath.Join(c.botDir(bot.ID), "SOUL.md"), soul); err != nil {
+		return "", err
+	}
+	c.bots[bot.ID] = bot
+	b.put("bot", bot.ID, bot)
+	c.directChat(b, bot)
+	return bot.ID, nil
 }
 
 // UpdateBot 修改 bot。

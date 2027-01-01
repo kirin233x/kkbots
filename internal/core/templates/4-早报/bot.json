@@ -1,0 +1,22 @@
+{
+ "kind": "kkbots-bot",
+ "version": 1,
+ "name": "早报",
+ "avatar": "shape:drop",
+ "color": "#ee8650",
+ "intro": "每天早上说清昨天有什么变化",
+ "routines": [
+  {
+   "title": "工作日早报",
+   "detail": "按「写早报」技能，说清工作目录昨天的变化。",
+   "time": "09:00",
+   "days": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  }
+ ]
+}

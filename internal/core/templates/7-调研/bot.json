@@ -1,0 +1,8 @@
+{
+ "kind": "kkbots-bot",
+ "version": 1,
+ "name": "调研",
+ "avatar": "shape:bean",
+ "color": "#5b7bf0",
+ "intro": "查资料，给有出处的结论"
+}

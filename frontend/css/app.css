@@ -756,6 +756,15 @@ nav h5 { margin: 8px 10px 2px; font-size: var(--f1); font-weight: 500; color: va
 .top .slash { color: var(--faint); margin: 0 6px 0 2px; }
 input.asked { width: 100%; height: 36px; margin-top: 12px; padding: 0 12px; border-radius: var(--r2); background: var(--fill); }
 
+/* ---- 模板和导入 ---- */
+.starts { flex-wrap: wrap; justify-content: center; }
+.bringing { width: 100%; }
+.brings { margin-top: 12px; text-align: center; font-size: var(--f2); color: var(--muted); line-height: 1.7; animation: in .5s; }
+.brings p { margin: 0; }
+.brings .set { max-width: 320px; margin: 8px auto 0; }
+.brings pre, .soul pre { max-height: 220px; overflow: auto; margin: 8px 0; padding: 12px; border-radius: var(--r2); background: var(--fill); text-align: left; white-space: pre-wrap; font-family: inherit; font-size: var(--f2); line-height: 1.7; overflow-wrap: anywhere; }
+.brings summary, .soul summary { cursor: pointer; color: var(--muted); font-size: var(--f2); line-height: 28px; }
+
 /* ---- 搜聊天 ---- */
 .found h4 { margin: 12px 12px 4px; font-size: var(--f1); font-weight: 500; color: var(--muted); }
 .found .hit { display: block; height: auto; padding: 8px 12px; white-space: normal; text-align: left; }

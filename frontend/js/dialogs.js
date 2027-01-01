@@ -3,6 +3,7 @@ import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
 import { store, set, act, bot, chat, chatName, name, topicsOf, ordered, select, toast, jump } from './store.js'
 import { Icon, Modal, Segments, Stepper, Toggle, confirm, time, useForm } from './ui.js'
 import { Avatar, Cluster } from './shape.js'
+import { openMenu } from './menu.js'
 import { Glide, Presence } from './motion.js'
 import { Looks } from './create.js'
 import { Brain, Folder } from './brain.js'
@@ -34,6 +35,18 @@ function BotEditor({ id, tab: first }) {
     setBusy(false)
     if (ok) { toast('已保存', 'ok'); close() }
   }
+  const send = async memory => {
+    const out = await act('exportBot', { id, yes: memory })
+    if (!out || out.path === '') return
+    if (out.data) {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(out.data), c => c.charCodeAt(0))], { type: 'application/zip' }))
+      a.download = out.name
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+    }
+    toast('导出好了' + (out.dropped ? `，去掉了 ${out.dropped} 行像密钥的` : ''), 'ok')
+  }
   const remove = async () => {
     if (!await confirm('删除 bot', `删除「${existing.name}」？私聊记录和它没做完的任务会删掉，它的文件夹挪到回收目录。`, '删除', true)) return
     if (await act('deleteBot', { id })) close()
@@ -54,7 +67,8 @@ function BotEditor({ id, tab: first }) {
 
   const tabs = html`<${Segments} label="栏目" value=${tab} onChange=${setTab} options=${[['profile', '资料'], ['soul', '人格'], ['memory', '记忆'], ['skills', '技能']]}/>`
   return html`<${Modal} title=${existing.name} head=${tabs} onClose=${close} size="wide" footer=${html`
-      <button class="quiet danger-text" onClick=${remove}>删除</button><span class="spacer"></span>
+      <button class="quiet danger-text" onClick=${remove}>删除</button>
+      <button class="quiet" aria-haspopup="menu" onClick=${e => openMenu(e, [{ text: '人格、技能和定时', run: () => send(false) }, { text: '连记忆一起', run: () => send(true) }])}>导出</button><span class="spacer"></span>
       <button onClick=${close}>取消</button><button class="primary" disabled=${busy || !form.name.trim()} onClick=${save}>保存</button>`}>
     ${body}
   </${Modal}>`

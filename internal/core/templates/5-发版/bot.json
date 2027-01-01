@@ -1,0 +1,8 @@
+{
+ "kind": "kkbots-bot",
+ "version": 1,
+ "name": "发版",
+ "avatar": "shape:clover",
+ "color": "#d9a032",
+ "intro": "写发版说明"
+}

@@ -33,6 +33,14 @@ func (h host) Reveal(path string) error { return reveal(path) }
 
 func (h host) OpenFile(path string) error { return openFile(path) }
 
+func (h host) SaveFile(name string, data []byte) (string, error) {
+	path, err := h.app.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true).PromptForSingleSelection()
+	if err != nil || path == "" {
+		return "", err
+	}
+	return path, os.WriteFile(path, data, 0o600)
+}
+
 // notifier 包一层：没打包成 .app 时系统通知用不了，不能让应用因此起不来。
 type notifier struct {
 	svc   *notifications.NotificationService
