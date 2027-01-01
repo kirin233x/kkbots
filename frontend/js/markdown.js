@@ -17,7 +17,7 @@ export const hue = name => { const b = store.state?.bots.find(b => b.name === na
 const wordRe = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]{1,2}|[^\s\u3400-\u9fff\u3000-\u303f\uff00-\uffef]+|\s+/g
 const words = (text, fade) => fade && text ? (text.match(wordRe) || []).map(w => html`<span class="w">${w}</span>`) : [text]
 
-function mentions(text, names, fade) {
+export function mentions(text, names, fade) {
   if (!names.length || !/[@＠]/.test(text)) return words(text, fade)
   const out = []
   let last = 0

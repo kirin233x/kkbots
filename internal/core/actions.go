@@ -318,7 +318,7 @@ func (c *Core) CreateTask(chatID, title, detail, assignee string) error {
 		root := newID("u")
 		t := c.newTask(b, chatID, title, strings.TrimSpace(detail), assignee, model.UserID, root)
 		c.root(b, root, chatID)
-		c.notice(b, chatID, fmt.Sprintf("%s 建了任务 #%d「%s」，交给 %s", c.settings.UserName, t.Num, title, c.botName(assignee)))
+		c.dispatched(b, c.settings.UserName, t, c.botName(assignee))
 		c.enqueue(b, &model.Run{BotID: assignee, ChatID: chatID, TaskID: t.ID, RootID: root, Kind: model.TaskRun})
 		return nil
 	})

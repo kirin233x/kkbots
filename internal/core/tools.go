@@ -103,7 +103,7 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		if assignee == bot.ID {
 			who = "自己"
 		}
-		c.notice(b, chat.ID, fmt.Sprintf("%s 建了任务 #%d「%s」，交给 %s", bot.Name, t.Num, t.Title, who))
+		c.dispatched(b, bot.Name, t, who)
 		c.wake(b, bot.ID, &model.Run{BotID: assignee, ChatID: chat.ID, TaskID: t.ID, RootID: r.RootID, Trigger: r.Trigger, Kind: model.TaskRun})
 		return fmt.Sprintf("已建任务 #%d，交给%s。应用会在后台叫起执行者，你不用等，做完这一轮就结束。", t.Num, who), nil
 

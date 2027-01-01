@@ -449,6 +449,13 @@ func (c *Core) notice(b *batch, chat, text string) {
 	}
 }
 
+// dispatched 记一条派活，界面按任务把它们合成分工单。
+func (c *Core) dispatched(b *batch, by string, t *model.Task, who string) {
+	m := c.message(t.ChatID, model.SystemID, model.Notice, fmt.Sprintf("%s 建了任务 #%d「%s」，交给 %s", by, t.Num, t.Title, who))
+	m.TaskID, m.RootID = t.ID, t.RootID
+	b.add = append(b.add, m)
+}
+
 // addCard 发一张等用户处理的卡片，并弹「要你决定」类通知。
 func (c *Core) addCard(b *batch, m *model.Message, notifyKind string) {
 	m.Card.Status = model.CardPending

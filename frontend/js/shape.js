@@ -141,6 +141,14 @@ class Body {
     if (mood === 'wait' || mood === 'think' && was === 'idle') this.hop(0.6)
     wake(this)
   }
+  // pose 在减弱动态效果时直接摆出这个状态的样子，不动。
+  pose(mood) {
+    const at = { think: [7, -8, 1], work: [0, 6, 1], wait: [0, 0, 1], sleep: [0, 0, 0] }[mood] || [0, 0, 1]
+    this.ex.x = this.ex.to = at[0]
+    this.ey.x = this.ey.to = at[1]
+    this.open.x = this.open.to = at[2]
+    this.draw()
+  }
   hop(power = 1) { this.size.v -= 2.4 * power; this.y.v -= 170 * power; wake(this) }
   cheer() {
     this.hop(1)
@@ -252,9 +260,9 @@ export function Avatar({ id, info, size = 24, mood = 'idle', live = false, watch
     return () => { clearTimeout(timer); watchers.delete(me); active.delete(me); body.current = null }
   }, [face, live, watch])
   useLayoutEffect(() => { body.current?.setForm(form) }, [form])
-  useLayoutEffect(() => { body.current?.setMood(calm() && mood !== 'sleep' ? 'idle' : mood) }, [mood, face])
+  useLayoutEffect(() => { calm() ? body.current?.pose(mood) : body.current?.setMood(mood) }, [mood, face])
   if (face) return html`<span class=${'bot emoji ' + mood} style=${`--s:${size}px`}>${face}</span>`
-  return html`<svg ref=${svg} class=${'bot' + (b ? '' : ' none')} style=${`--s:${size}px;--c:${tint(b?.color)};--e:${eyes(b?.color)}`} viewBox="-56 -56 112 112" aria-hidden="true"><path class="skin"/><path class="eyes"/></svg>`
+  return html`<svg ref=${svg} class=${'bot ' + mood + (b ? '' : ' none')} style=${`--s:${size}px;--c:${tint(b?.color)};--e:${eyes(b?.color)}`} viewBox="-56 -56 112 112" aria-hidden="true"><path class="skin"/><path class="eyes"/>${calm() && (mood === 'work' || mood === 'wait') && html`<circle class="flag" cx="38" cy="38" r="15"/>`}</svg>`
 }
 
 // Cluster 是群的样子：成员缩成几个小形状。

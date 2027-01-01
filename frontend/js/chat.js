@@ -1,7 +1,7 @@
 import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
 import { store, set, act, bot, name, loadEarlier } from './store.js'
 import { Icon, confirm, time } from './ui.js'
-import { Markdown } from './markdown.js'
+import { Markdown, mentions } from './markdown.js'
 import { Card } from './cards.js'
 import { Composer } from './composer.js'
 import { chatStatus } from './sidebar.js'
@@ -9,6 +9,7 @@ import { Avatar, moodOf } from './shape.js'
 import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { copy } from './api.js'
 import { brainText, useCatalog } from './brain.js'
+import { StateTag, dispatchOf, moodText, plain, taskState } from './status.js'
 
 function Header({ c }) {
   const open = store.state.tasks.filter(t => t.chatId === c.id && t.status !== 'done').length
@@ -23,16 +24,16 @@ function Header({ c }) {
     <button class="title" title="详情" onClick=${() => toggle('info')}><${Roll} text=${c.name}/></button>
     ${b && html`<button class="brain-tag" title="换模型和思考强度" onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'profile' } })}>${brainText(b, true)}</button>`}
     <span class="spacer"></span>
-    <button class="tool" title="新话题：让成员忘掉上面的对话" aria-label="新话题" disabled=${!c.lastSeq} onClick=${newTopic}><${Icon} name="fresh"/></button>
-    <button class="tool" title="任务" aria-label="任务" aria-pressed=${store.panel === 'tasks'} onClick=${() => toggle('tasks')}>
+    <button class="tool" data-tip="新话题：让成员忘掉上面的对话" aria-label="新话题" disabled=${!c.lastSeq} onClick=${newTopic}><${Icon} name="fresh"/></button>
+    <button class="tool" data-tip="任务" aria-label="任务" aria-pressed=${store.panel === 'tasks'} onClick=${() => toggle('tasks')}>
       <${Icon} name="tasks"/>${open ? html`<${Roll} cls="count" text=${String(open)}/>` : null}
     </button>
-    <button class="tool" title="详情" aria-label="详情" aria-pressed=${store.panel === 'info'} onClick=${() => toggle('info')}><${Icon} name="info"/></button>
+    <button class="tool" data-tip="详情" aria-label="详情" aria-pressed=${store.panel === 'info'} onClick=${() => toggle('info')}><${Icon} name="info"/></button>
   </header>`
 }
 
 // Unfold 只在侧栏收起（或窗口很窄）时出现。
-export const Unfold = () => html`<button class="tool unfold" title="打开侧栏（⌘\\）" aria-label="打开侧栏" onClick=${() => set(window.innerWidth <= 760 ? { sidebar: true, panel: null } : { folded: false })}><${Icon} name="side"/></button>`
+export const Unfold = () => html`<button class="tool unfold" data-tip="打开侧栏（⌘\\）" aria-label="打开侧栏" onClick=${() => set(innerWidth <= 760 ? { sidebar: true, panel: null } : store.folded ? { folded: false } : { panel: null })}><${Icon} name="side"/></button>`
 
 function CopyButton({ text }) {
   const [ok, setOk] = useState(false)
@@ -80,7 +81,7 @@ function Stream({ text, live, names, fromStart }) {
 
 // mend 补上写到一半的标记，免得星号和竖线一闪一闪。
 export function mend(s) {
-  if ((s.match(/^\s*```/gm) || []).length % 2) return s
+  if ((s.match(/^\s*```/gm) || []).length % 2) return s.replace(/\n\s*`{1,2}$/, '')
   const cut = s.lastIndexOf('\n\n') + 1
   let tail = s.slice(cut)
   if (/^\s*\|/.test(tail) && (tail.match(/\n/g) || []).length < 3) return s.slice(0, cut)
@@ -129,11 +130,34 @@ function Mine({ m, names, isNew }) {
   </div>`
 }
 
-// 正在做什么，用人话说。调应用自己的命令时不露命令行。
-const chores = { create_task: '在派活', update_task: '在更新任务', list_tasks: '在看任务', remember: '在记下来', forget: '在忘掉一条', propose_common: '在提一条通识', ask_user: '在想怎么问你' }
-const plain = s => { const m = s?.match(/KKBOTS_BIN\S*\s+tool\s+(\w+)/); return m ? chores[m[1]] || '在想' : s }
+// Dispatch 是分工单：把连着派出去的几件事合成一张，状态跟着任务实时变。点一行去看那件事。
+function Dispatch({ items, head, isNew, chatId }) {
+  const creator = items[0].creator
+  const mine = creator === 'user' || !creator && items[0].by === store.state.settings.userName
+  const states = items.map(x => x.task && taskState(x.task))
+  const count = tone => states.filter(s => s?.tone === tone).length
+  const total = items.length
+  const sum = count('ask') ? ['ask', `${count('ask')} 件等你`] : count('ok') === total ? ['ok', '都完成了'] : [count('run') ? 'run' : '', count('ok') ? `完成 ${count('ok')}/${total}` : count('run') ? `${count('run')} 件进行中` : '还没开始']
+  return html`<div class=${'turn theirs sheet-turn' + (head ? ' head' : '') + (isNew ? ' new' : '')}>
+    <div class="face">${head && !mine && bot(creator) && html`<${Avatar} id=${creator} size=${28} mood=${moodOf(creator, chatId)} live=${true}/>`}</div>
+    <div class="say">
+      ${head && !mine && html`<div class="who"><b>${bot(creator)?.name || items[0].by}</b></div>`}
+      <section class="jobs" aria-label="分工">
+        <header><span>${mine ? '你' : ''}分派了 ${total} 个任务</span><span class=${'state ' + sum[0]}><${Roll} text=${sum[1]}/></span></header>
+        ${items.map((x, i) => {
+          const t = x.task, s = states[i], id = t?.assignee
+          return html`<button class="job" key=${x.num} disabled=${!t} title=${t ? `#${x.num} ${x.title}` : '这个任务已经删了'} onClick=${() => set({ panel: 'tasks', task: t.id })}>
+            <${Avatar} id=${id} size=${22} mood=${!t ? 'idle' : s.busy ? 'work' : s.text === '排队中' ? 'sleep' : s.key === 'waiting' ? 'wait' : 'idle'} live=${true}/>
+            <b>${bot(id)?.name || x.who}</b><span class="job-title">${x.title}</span>
+            ${s ? html`<${StateTag} s=${s} now=${true}/>` : html`<span class="state">已删除</span>`}
+          </button>`
+        })}
+      </section>
+    </div>
+  </div>`
+}
 
-function Theirs({ m, run, head, names, isNew }) {
+function Theirs({ m, run, head, names, isNew, near }) {
   const id = run ? run.botId : m.sender
   const s = run && store.streams[run.id]
   const text = run ? (s?.text && !'[静默]'.startsWith(s.text.trim()) ? s.text : '') : m.text
@@ -144,11 +168,11 @@ function Theirs({ m, run, head, names, isNew }) {
   const activity = blocked ? '等你点头' : plain(s?.activity || run?.activity) || '在想'
   // 授权卡片已经在上面说清楚了。
   if (blocked && run && !head && !text) return null
-  return html`<div class=${'turn theirs' + (head ? ' head' : '') + (isNew ? ' new' : '') + (run ? ' live' : '')} id=${m?.id}>
+  return html`<div class=${'turn theirs' + (head ? ' head' : '') + (isNew ? ' new' : '') + (run ? ' live' : '')} id=${m?.id} aria-busy=${!!run}>
     <div class="face">${head && html`<${Avatar} id=${id} size=${28} mood=${mood} live=${!!run || asking}/>`}</div>
     <div class="say">
-      ${head && html`<div class="who"><b>${name(id)}</b>${!run && html`<time>${time(m.created)}</time>`}</div>`}
-      ${m?.card ? html`<${Card} m=${m} inChat=${true}/>` : html`<${Stream} text=${text} live=${!!run} names=${names} fromStart=${isNew}/>`}
+      ${head && html`<div class="who"><b>${name(id)}</b>${run ? html`<span class="sr">${moodText[mood]}</span>` : html`<time>${time(m.created)}</time>`}</div>`}
+      ${m?.card ? html`<${Card} m=${m} inChat=${true} near=${near}/>` : html`<${Stream} text=${text} live=${!!run} names=${names} fromStart=${isNew}/>`}
       ${run && !text && html`<div class=${'doing' + (blocked ? ' blocked' : '')}><${Roll} text=${activity}/></div>`}
       ${run ? html`<div class="turn-tools">
           <button onClick=${() => set({ modal: { type: 'log', runId: run.id, live: true } })}>过程</button>
@@ -159,6 +183,13 @@ function Theirs({ m, run, head, names, isNew }) {
           ${!head && html`<span>${time(m.created)}</span>`}</div>`}
     </div>
   </div>`
+}
+
+// crew 说清谁协调、谁干活。
+function crew(c) {
+  const lead = bot(c.leader)?.name, rest = c.members.filter(id => id !== c.leader && bot(id)).map(name)
+  if (!lead || !rest.length) return '说一句话就行，做完等你点头。'
+  return `${lead}协调分工，${rest.length > 3 ? `另外 ${rest.length} 个成员` : rest.join('和')}一起做，做完等你点头。`
 }
 
 // Hero 是空会话的开场：成员站成一排看着你。
@@ -184,16 +215,17 @@ function Hero({ c }) {
   }, [])
   return html`<div class="hero">
     <div class="cast" ref=${first}>${members.map((b, i) => html`<${Avatar} key=${b.id} id=${b.id} size=${dm ? 72 : 52} mood=${moodOf(b.id)} live=${true} watch=${true}/>`)}</div>
-    <h1>${dm ? `我是${dm.name}` : '交给大家'}</h1>
-    <p>${dm ? dm.intro || '说说看，要做什么？' : '说一句话就行。分工做完，等你点头。'}</p>
+    <h1>${dm ? `我是${dm.name}` : '今天想让团队做点什么？'}</h1>
+    <p>${dm ? dm.intro || '说说看，要做什么？' : crew(c)}</p>
   </div>`
 }
 
 function Ideas({ c }) {
   const dm = c.kind === 'dm'
-  const second = c.members.map(name)[1]
-  const list = dm ? ['介绍一下你能做什么', '记住：我喜欢先看结论'] : ['分工做一个功能', second && `@${second} 看看工作目录里有什么`, '@所有人 介绍一下自己'].filter(Boolean)
-  return html`<div class="ideas">${list.map(t => html`<button onClick=${() => window.dispatchEvent(new CustomEvent('kkbots:fill', { detail: t }))}>${t}</button>`)}</div>`
+  const [second, third] = c.members.filter(id => id !== c.leader).map(name)
+  const list = dm ? ['介绍一下你能做什么', '记住：我喜欢先看结论'] : ['分工做一个功能：登录页的表单校验，再写一份说明', second && `@${second} 看看工作目录里有什么，哪里值得先改`, third && `@${third} 把这个项目的用法写成一页说明`].filter(Boolean)
+  const names = c.members.map(name)
+  return html`<div class="ideas">${list.map(t => html`<button title="填进输入框，可以再改" onClick=${() => window.dispatchEvent(new CustomEvent('kkbots:fill', { detail: t }))}>${mentions(t, names)}</button>`)}</div>`
 }
 
 function Messages({ c }) {
@@ -266,28 +298,49 @@ function Messages({ c }) {
   const rows = []
   const heads = (sender, taskId, created, runId) => !(prev?.sender === sender && prev.runId && prev.runId === runId) && (!prev || prev.sender !== sender || prev.kind === 'notice' || (prev.taskId || '') !== (taskId || '') && !prev.card || new Date(created) - new Date(prev.created) > 5 * 60e3)
   const spoken = new Set()
+  const since = new Map() // 任务 → 它的分工单后面又有了几条
+  let sheet = null
+  const fresh = id => known.current && !known.current.has(id)
   for (const m of list || []) {
     const day = new Date(m.created).toDateString()
-    if (prev && new Date(prev.created).toDateString() !== day) { rows.push(html`<div class="day" key=${day}>${dayLabel(m.created)}</div>`); prev = null }
+    if (prev && new Date(prev.created).toDateString() !== day) { rows.push(html`<div class="day" key=${day}>${dayLabel(m.created)}</div>`); prev = sheet = null }
+    // 同一个人在同一轮里连着派的活合成一张分工单。中间隔了别的消息就另起一张。
+    const d = dispatchOf(m)
+    if (d) {
+      if (sheet && sheet.by === d.by && sheet.root === d.root) { sheet.items.push(d); continue }
+      const who = d.creator || (d.by === store.state.settings.userName ? 'user' : store.state.bots.find(b => b.name === d.by)?.id) || d.by
+      sheet = { by: d.by, root: d.root, items: [d] }
+      const mine = sheet
+      rows.push({ sheet: mine, key: m.id, head: !prev || prev.sender !== who, isNew: fresh(m.id) })
+      prev = { sender: who, created: m.created }
+      continue
+    }
+    sheet = null
     // 正在写的那一行写完后沿用同一个 key。
     const key = m.kind === 'text' && m.runId && !spoken.has(m.runId) ? 'r:' + m.runId : m.id
     if (key !== m.id) spoken.add(m.runId)
-    rows.push(html`<${Turn} key=${key} m=${m} head=${heads(m.sender, m.taskId, m.created, m.runId)} names=${names} look=${look} isNew=${known.current && !known.current.has(m.id)}/>`)
+    rows.push(html`<${Turn} key=${key} m=${m} near=${!!m.card && prev?.runId === m.runId && prev?.kind === 'text'} head=${heads(m.sender, m.taskId, m.created, m.runId)} names=${names} look=${look} isNew=${fresh(m.id)}/>`)
     prev = m
   }
+  rows.forEach((r, i) => r.sheet?.items.forEach(x => x.task && since.set(x.task.id, rows.length - 1 - i)))
+  // 分工单还在眼前时，由它显示进展，不再另起一行。
+  const covered = r => r.taskId && since.get(r.taskId) <= 3
   for (const r of running) {
     if (spoken.has(r.id)) continue
-    rows.push(html`<${Turn} key=${'r:' + r.id} run=${r} head=${heads(r.botId, r.taskId, Date.now())} names=${names} look=${look} isNew=${known.current && !known.current.has(r.id)}/>`)
+    const s = store.streams[r.id]?.text?.trim()
+    if (covered(r) && (!s || '[静默]'.startsWith(s))) continue
+    rows.push(html`<${Turn} key=${'r:' + r.id} run=${r} head=${heads(r.botId, r.taskId, Date.now())} names=${names} look=${look} isNew=${fresh(r.id)}/>`)
     prev = { sender: r.botId, taskId: r.taskId, created: Date.now() }
   }
+  const waiting = queued.filter(r => !covered(r))
 
   return html`<div class="scroller">
     <div class="messages" ref=${box} onScroll=${scroll} onWheel=${e => { if (e.deltaY < 0) stick.current = false }}>
-      <div class="column" ref=${column}>
+      <div class="column" ref=${column} role="log" aria-label="消息">
         ${store.more[c.id] && html`<button class="earlier" onClick=${earlier}>更早的消息</button>`}
-        ${rows}
-        <${Presence}>${queued.length > 0 && html`<div class="queue">${queued.map(r => html`<${Avatar} key=${r.id} id=${r.botId} size=${20} mood="sleep"/>`)}
-          <span>${[...new Set(queued.map(r => name(r.botId)))].join('、')}在排队</span></div>`}</${Presence}>
+        ${rows.map(r => r.sheet ? html`<${Dispatch} key=${r.key} items=${r.sheet.items} head=${r.head} isNew=${r.isNew} chatId=${c.id}/>` : r)}
+        <${Presence}>${waiting.length > 0 && html`<div class="queue">${waiting.map(r => html`<${Avatar} key=${r.id} id=${r.botId} size=${20} mood="sleep"/>`)}
+          <span>${[...new Set(waiting.map(r => name(r.botId)))].join('、')}在排队</span></div>`}</${Presence}>
       </div>
     </div>
     <${Presence}>${below && html`<button class="to-bottom" aria-label="回到最新" title="回到最新" onClick=${() => { stick.current = true; follow() }}><${Icon} name="down" size=${16}/></button>`}</${Presence}>

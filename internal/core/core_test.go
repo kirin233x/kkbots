@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -313,6 +314,18 @@ func TestDelegateReviewAndReport(t *testing.T) {
 		t.Fatal(h.who())
 	}
 	dev, help := h.task(1), h.task(2)
+	// 派活记录带着任务和这一轮，界面靠它合成分工单。
+	msgs, err := h.c.Messages(h.group().ID, 0)
+	must(t, err)
+	var sent []string
+	for _, m := range msgs {
+		if m.Kind == model.Notice && m.TaskID != "" && m.RootID == dev.RootID {
+			sent = append(sent, m.TaskID)
+		}
+	}
+	if !slices.Equal(sent, []string{dev.ID, help.ID}) {
+		t.Fatalf("派活记录没带任务: %v", sent)
+	}
 	if dev.Status != model.InCheck || !dev.Changed {
 		t.Fatalf("改了东西要待验收: %+v", dev)
 	}

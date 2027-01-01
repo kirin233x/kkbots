@@ -28,8 +28,8 @@ export function Reply({ placeholder, action, danger, busy, need, onSend, onCance
   </form>`
 }
 
-// inChat 时卡片上面就是这个 bot 的名字和回复，不再重复。
-export function Card({ m, inChat }) {
+// inChat 时卡片上面就是这个 bot 的名字。near 时正上方就是它的回复，不再重复。
+export function Card({ m, inChat, near }) {
   const c = m.card
   const box = useRef()
   const [draft, setDraft] = useState(c.detail)
@@ -54,7 +54,7 @@ export function Card({ m, inChat }) {
     </div></div>`
   }
 
-  let body, actions, title = c.title
+  let body, actions, meta, title = c.title
   switch (m.kind) {
     case 'permission':
       body = html`<pre class="command">${c.detail}</pre>`
@@ -83,9 +83,9 @@ export function Card({ m, inChat }) {
         <button disabled=${busy} onClick=${() => answer(false)}>先放着</button>`
       break
     case 'review': {
-      const shown = inChat && store.messages[m.chatId]?.some(x => x.kind === 'text' && x.runId === m.runId && x.sender === m.sender)
       title = task?.title || c.title
-      body = task?.result && !shown ? html`<div class="result"><${Markdown} text=${task.result}/></div>` : null
+      meta = task && [!inChat && name(task.assignee), `任务 #${task.num}`, task.creator !== 'user' && task.creator !== task.assignee && `${name(task.creator)}派的`].filter(Boolean).join(' · ')
+      body = task?.result && !near ? html`<div class=${'result' + (inChat ? ' brief' : '')}><${Markdown} text=${task.result}/></div>` : null
       actions = rejecting ? html`<${Reply} focus=${true} placeholder="哪里不行？会带着这句话接着改" action="打回" danger=${true} busy=${busy} onSend=${t => answer(false, t)} onCancel=${() => setRejecting(false)}/>` : html`
         <button class="primary" disabled=${busy} onClick=${() => answer(true)}>通过</button>
         <button disabled=${busy} onClick=${() => setRejecting(true)}>打回</button>
@@ -94,8 +94,9 @@ export function Card({ m, inChat }) {
     }
   }
   return html`<div class=${'card pending k-' + (error ? 'error' : m.kind)} ref=${box}><div class="card-in">
-    <div class="card-tag">${error ? '出错了' : label[m.kind]}${!inChat && html`<span>${name(m.sender)}</span>`}</div>
+    <div class="card-tag">${error ? '出错了' : label[m.kind]}${!inChat && m.kind !== 'review' && html`<span>${name(m.sender)}</span>`}</div>
     <div class="card-title">${title}</div>
+    ${meta && html`<div class="card-meta">${meta}</div>`}
     ${body}
     <div class="actions">${actions}</div>
   </div></div>`

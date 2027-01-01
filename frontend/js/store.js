@@ -25,6 +25,7 @@ export const store = {
   launch: null,          // 刚发出的消息从输入框的哪里起飞
   flight: null,          // 新建的 bot 从哪里飞进会话
   modal: null,
+  task: null,            // 任务面板里要展开的那个
   drafts: saved('drafts') || {},
   toasts: [],
 }

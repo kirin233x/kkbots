@@ -4,22 +4,18 @@ import { store, set, act, bot, name } from './store.js'
 import { brainText, useCatalog } from './brain.js'
 import { Icon, Segments, confirm, time } from './ui.js'
 import { Avatar, moodOf } from './shape.js'
-import { Items, useAutoHeight, useFocus } from './motion.js'
+import { Items, Roll, useAutoHeight, useFocus } from './motion.js'
 import { Reply } from './cards.js'
+import { Mark, liveRun, taskState } from './status.js'
 import { Markdown } from './markdown.js'
-
-export const statusText = { todo: '待办', doing: '进行中', waiting: '等你', review: '等你验收', done: '完成' }
-
-// Mark 用一个小圆表示进度：空、转、半、满。
-const Mark = ({ status, busy }) => html`<span class=${`mark ${status}${busy ? ' busy' : ''}`} aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><circle class="arc" cx="8" cy="8" r="6" pathLength="1"/><path d="M5.200 8.200l2 2 3.700-4.200" pathLength="1"/></svg></span>`
 
 function Task({ t, open, onToggle }) {
   const [rejecting, setRejecting] = useState(false)
   const box = useRef()
   useAutoHeight(box)
-  const live = store.state.runs.find(r => r.taskId === t.id)
+  const live = liveRun(t)
+  const s = taskState(t)
   const card = store.state.cards.find(k => k.taskId === t.id && k.kind !== 'review')
-  const status = live?.status === 'queued' ? '排队中' : live?.status === 'held' ? '等你放行' : statusText[t.status]
   const jump = () => {
     set({ view: 'chat', panel: window.innerWidth < 1000 ? null : store.panel })
     setTimeout(() => document.getElementById(card.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60)
@@ -27,10 +23,10 @@ function Task({ t, open, onToggle }) {
   const remove = async () => {
     if (await confirm('删除任务', `删除「${t.title}」？聊天记录保留。`, '删除', true)) act('deleteTask', { id: t.id })
   }
-  return html`<div class=${'task ' + t.status + (open ? ' open' : '')} ref=${box}>
+  return html`<div class=${'task ' + s.key + (open ? ' open' : '')} id=${'task-' + t.id} ref=${box}>
     <button class="task-head" onClick=${onToggle} aria-expanded=${open}>
-      <${Mark} status=${t.status} busy=${live?.status === 'running'}/>
-      <span class="task-main"><span class="task-title">${t.title}</span><span class="task-sub">${name(t.assignee)} · ${status}</span></span>
+      <${Mark} s=${s}/>
+      <span class="task-main"><span class="task-title">${t.title}</span><span class="task-sub"><span>${name(t.assignee)}</span><span class=${'state ' + s.tone}><${Roll} text=${s.now || s.text}/></span></span></span>
     </button>
     ${open && html`<div class="task-body">
       ${t.detail && html`<p>${t.detail}</p>`}
@@ -73,12 +69,24 @@ function Tasks({ c }) {
   const [adding, setAdding] = useState(false)
   const top = useRef()
   useAutoHeight(top)
-  const rank = ['review', 'waiting', 'doing', 'todo', 'done']
-  const tasks = store.state.tasks.filter(t => t.chatId === c.id).sort((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status) || b.num - a.num)
+  const tasks = store.state.tasks.filter(t => t.chatId === c.id).sort((a, b) => b.num - a.num)
+  const tone = new Map(tasks.map(t => [t.id, taskState(t).tone]))
+  // 从别处点过来的，直接展开那一个。
+  const target = store.task
+  useEffect(() => {
+    if (!target) return
+    setOpen(target)
+    set({ task: null })
+    setTimeout(() => document.getElementById('task-' + target)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 420)
+  }, [target])
+  const groups = [['ask', '等你'], ['run', '进行中'], ['', '待办'], ['ok', '完成']].map(([k, label]) => [k, label, tasks.filter(t => tone.get(t.id) === k)])
   return html`<div class="panel-body">
     <div ref=${top}>${adding ? html`<${NewTask} c=${c} onDone=${() => setAdding(false)}/>` : html`<button class="add" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${16}/>新建任务</button>`}</div>
     ${!tasks.length && !adding && html`<p class="blank">要花时间的事会出现在这里。</p>`}
-    <${Items} items=${tasks} render=${t => html`<${Task} t=${t} open=${open === t.id} onToggle=${() => setOpen(open === t.id ? null : t.id)}/>`}/>
+    ${groups.map(([k, label, list]) => html`<section key=${label} class=${'group' + (list.length ? '' : ' none')} aria-label=${label}>
+      ${list.length > 0 && html`<h4>${label}<span>${list.length}</span></h4>`}
+      <${Items} items=${list} render=${t => html`<${Task} t=${t} open=${open === t.id} onToggle=${() => setOpen(open === t.id ? null : t.id)}/>`}/>
+    </section>`)}
   </div>`
 }
 

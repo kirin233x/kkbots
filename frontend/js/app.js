@@ -1,5 +1,5 @@
 import { html, render, useEffect } from '../vendor/preact-htm.js'
-import { store, useStore, set, act, select, start, chat, ordered, load } from './store.js'
+import { store, useStore, changed, set, act, select, start, chat, ordered, load } from './store.js'
 import { Sidebar } from './sidebar.js'
 import { Chat, Unfold } from './chat.js'
 import { Panel } from './panel.js'
@@ -31,6 +31,9 @@ function Inbox() {
   </section>`
 }
 
+// 窗口不够三栏时，打开面板就把侧栏收起来，消息和验收按钮不被挡住。
+const tight = () => innerWidth > 760 && innerWidth <= 1040
+
 function App() {
   useStore()
 
@@ -60,10 +63,12 @@ function App() {
     // 拖进来的文件不能让页面跳走。
     const drop = e => e.preventDefault()
     window.addEventListener('keydown', key)
+    window.addEventListener('resize', changed)
     window.addEventListener('dragover', drop)
     window.addEventListener('drop', drop)
     return () => {
       window.removeEventListener('keydown', key)
+      window.removeEventListener('resize', changed)
       window.removeEventListener('dragover', drop)
       window.removeEventListener('drop', drop)
     }
@@ -81,7 +86,7 @@ function App() {
   if (!store.ready) return html`<${Toasts}/>`
   const c = chat(store.chat)
   const panel = store.view === 'chat' && c && store.panel
-  return html`<div class=${'layout' + (panel ? ' with-panel' : '') + (store.folded ? ' folded' : '')} inert=${behind}>
+  return html`<div class=${'layout' + (panel ? ' with-panel' : '') + (store.folded || panel && tight() ? ' folded' : '')} inert=${behind}>
       <${Sidebar}/>
       <${Presence}>${store.sidebar && html`<div class="scrim" onClick=${() => set({ sidebar: false })}></div>`}</${Presence}>
       <main class="sheet">

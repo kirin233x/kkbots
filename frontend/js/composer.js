@@ -108,7 +108,7 @@ export function Composer({ c, busy }) {
     return text.split(re).map((s, i) => i % 2 ? html`<span class="mention" style=${hue(s.slice(1))}>${s}</span>` : s)
   }
 
-  // 一个按钮：有字就发送，没字又有人在忙就停止。
+  // 有字就发送；没字又有人在忙，同一个按钮变成停止；两样都要时，停止单独站在旁边。
   const ready = !!text.trim()
   const mode = ready ? 'send' : busy ? 'stop' : 'idle'
   const lead = bot(c.leader)?.name
@@ -128,6 +128,7 @@ export function Composer({ c, busy }) {
         onInput=${e => { update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key}
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
         onClick=${refresh} onBlur=${() => setPopup(null)} onScroll=${e => { under.current.scrollTop = e.target.scrollTop }}></textarea></div>
+      <${Presence} ms=${180}>${busy && ready && html`<button class="halt" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><i></i></button>`}</${Presence}>
       <button class=${'go ' + mode} title=${mode === 'stop' ? '全部停止（⌘.）' : '发送（Enter）'} aria-label=${mode === 'stop' ? '停止' : '发送'}
         disabled=${mode === 'idle'} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>
         <${Icon} name="up"/><i></i>
