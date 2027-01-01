@@ -2,11 +2,11 @@
 
 本机的多 bot 群聊应用。在群里说一句话，几个 bot 分工做完，改过东西的事等你点头才算完成。
 
-每个 bot 有自己的人格（`SOUL.md`）、记忆（`MEMORY.md`）和技能目录。后端用你装好的 Claude Code 或 Codex（DeepSeek Harness 也能用），应用本身不保存任何密钥。
+每个 bot 有自己的人格（`SOUL.md`）、记忆（`MEMORY.md`）和技能目录。后端用你装好的 Claude Code、Codex 或 Google Antigravity（DeepSeek Harness 也能用），应用本身不保存任何密钥。
 
 ## 安装（macOS）
 
-需要先装好并登录 `claude` 或 `codex`。终端里能用，应用里就能用：应用启动时会从登录 shell 读环境变量（`PATH`、网关地址等）。
+需要先装好并登录 `claude`、`codex` 或 `agy`（Antigravity CLI），有一个就行。终端里能用，应用里就能用：应用启动时会从登录 shell 读环境变量（`PATH`、网关地址等）。
 
 从源码打包（需要 Go 和 Xcode 命令行工具）：
 

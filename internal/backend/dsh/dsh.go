@@ -9,12 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/kirin233x/kkbots/internal/backend"
+	"github.com/kirin233x/kkbots/internal/backend/acp"
 	"github.com/kirin233x/kkbots/internal/backend/proc"
 	"github.com/kirin233x/kkbots/internal/policy"
 )
@@ -30,7 +29,7 @@ func New() *Backend { return &Backend{} }
 
 // Info 实现 backend.Backend。
 func (*Backend) Info() backend.Info {
-	return backend.Info{Name: "DeepSeek Harness", Order: 3, Extra: true}
+	return backend.Info{Name: "DeepSeek Harness", Order: 4, Extra: true}
 }
 
 // Locate 实现 backend.Backend。
@@ -50,11 +49,11 @@ func (b *Backend) Catalog(ctx context.Context, req backend.Request) (backend.Cat
 		return out, fmt.Errorf("启动 dsh 失败: %w", err)
 	}
 	defer p.Stop()
-	s := &session{ctx: ctx, p: p, calls: map[string]policy.Call{}}
-	if _, err := s.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}); err != nil {
+	s := &acp.Conn{Name: "dsh", Ctx: ctx, P: p}
+	if _, err := s.Call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}); err != nil {
 		return out, err
 	}
-	r, err := s.call("session/new", map[string]any{"cwd": req.Workdir, "mcpServers": []any{}})
+	r, err := s.Call("session/new", map[string]any{"cwd": req.Workdir, "mcpServers": []any{}})
 	if err != nil {
 		return out, err
 	}
@@ -97,11 +96,8 @@ func (b *Backend) Catalog(ctx context.Context, req backend.Request) (backend.Cat
 }
 
 type session struct {
-	ctx    context.Context
-	p      *proc.Proc
+	*acp.Conn
 	obs    backend.Observer
-	id     string
-	next   int
 	calls  map[string]policy.Call
 	text   strings.Builder
 	notes  []string
@@ -150,43 +146,44 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	if err != nil {
 		return none, fmt.Errorf("启动 dsh 失败: %w", err)
 	}
-	s := &session{ctx: ctx, p: p, obs: obs, calls: map[string]policy.Call{}}
+	s := &session{Conn: &acp.Conn{Name: "dsh", Ctx: ctx, P: p}, obs: obs, calls: map[string]policy.Call{}}
+	s.Update, s.Request = s.update, s.request
 	defer func() {
 		p.Stop()
 		s.wg.Wait()
 	}()
 
-	if _, err := s.call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}); err != nil {
+	if _, err := s.Call("initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}}); err != nil {
 		return none, err
 	}
 	params := map[string]any{"cwd": req.Workdir, "mcpServers": []any{}}
 	if req.SessionID != "" {
 		params["sessionId"] = req.SessionID
-		if _, err := s.call("session/resume", params); err != nil {
+		if _, err := s.Call("session/resume", params); err != nil {
 			obs.Log("原会话接不上，开一个新会话: " + err.Error())
 			delete(params, "sessionId")
 		} else {
-			s.id = req.SessionID
+			s.Session = req.SessionID
 		}
 	}
-	if s.id == "" {
-		r, err := s.call("session/new", params)
+	if s.Session == "" {
+		r, err := s.Call("session/new", params)
 		if err != nil {
 			return none, err
 		}
-		if s.id = proc.Str(r, "sessionId"); s.id == "" {
+		if s.Session = proc.Str(r, "sessionId"); s.Session == "" {
 			return none, errors.New("dsh 没有返回会话 ID")
 		}
 	}
-	obs.Session(s.id)
+	obs.Session(s.Session)
 	if req.Model != "" {
-		if _, err := s.call("session/set_config_option", map[string]any{"sessionId": s.id, "configId": "model", "value": req.Model}); err != nil {
+		if _, err := s.Call("session/set_config_option", map[string]any{"sessionId": s.Session, "configId": "model", "value": req.Model}); err != nil {
 			return none, fmt.Errorf("dsh 不支持模型 %s: %w", req.Model, err)
 		}
 	}
 
 	if req.Effort != "" {
-		if _, err := s.call("session/set_config_option", map[string]any{"sessionId": s.id, "configId": "reasoning_effort", "value": req.Effort}); err != nil {
+		if _, err := s.Call("session/set_config_option", map[string]any{"sessionId": s.Session, "configId": "reasoning_effort", "value": req.Effort}); err != nil {
 			return none, fmt.Errorf("dsh 不支持思考强度 %s: %w", req.Effort, err)
 		}
 	}
@@ -194,7 +191,7 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	prompt := req.Prompt
 	for round := 0; ; round++ {
 		s.text.Reset()
-		r, err := s.call("session/prompt", map[string]any{"sessionId": s.id, "prompt": []any{map[string]any{"type": "text", "text": prompt}}})
+		r, err := s.Call("session/prompt", map[string]any{"sessionId": s.Session, "prompt": []any{map[string]any{"type": "text", "text": prompt}}})
 		if ctx.Err() != nil {
 			return none, ctx.Err()
 		}
@@ -215,58 +212,6 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		prompt = "你刚才的操作被用户拒绝了。用户附言：" + strings.Join(notes, "；")
 	}
 }
-
-// call 发一个请求并处理期间的所有消息，直到回复到达。
-func (s *session) call(method string, params any) (proc.Msg, error) {
-	s.next++
-	id := s.next
-	if err := s.send(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params}); err != nil {
-		return nil, fmt.Errorf("dsh 通信失败: %w %s", err, s.p.Stderr())
-	}
-	// 干活的请求不设时限，由应用的任务超时管。
-	var limit <-chan time.Time
-	if method != "session/prompt" {
-		limit = time.After(90 * time.Second)
-	}
-	done := s.ctx.Done()
-	for {
-		select {
-		case <-done:
-			done = nil
-			if method == "session/prompt" {
-				_ = s.send(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": s.id}})
-				limit = time.After(3 * time.Second)
-				continue
-			}
-			return nil, s.ctx.Err()
-		case <-limit:
-			if s.ctx.Err() != nil {
-				return nil, s.ctx.Err()
-			}
-			return nil, fmt.Errorf("dsh 在 %s 上超时", method)
-		case m, ok := <-s.p.In:
-			if !ok {
-				return nil, fmt.Errorf("dsh 意外退出: %s", s.p.Stderr())
-			}
-			name, _ := m["method"].(string)
-			switch {
-			case name == "session/update":
-				s.update(proc.Get(m, "params", "update"))
-			case name != "" && m["id"] != nil:
-				s.request(m)
-			case name == "" && fmt.Sprint(m["id"]) == strconv.Itoa(id):
-				if e := m["error"]; e != nil {
-					b, _ := json.Marshal(e)
-					return nil, fmt.Errorf("dsh 返回错误: %s", b)
-				}
-				r, _ := m["result"].(map[string]any)
-				return r, nil
-			}
-		}
-	}
-}
-
-func (s *session) send(m any) error { return s.p.Send(m) }
 
 func (s *session) update(u any) {
 	switch proc.Str(u, "sessionUpdate") {
@@ -298,31 +243,23 @@ func (s *session) update(u any) {
 }
 
 func (s *session) request(m proc.Msg) {
-	if m["method"] != "session/request_permission" {
-		_ = s.send(map[string]any{"jsonrpc": "2.0", "id": m["id"], "error": map[string]any{"code": -32601, "message": "unsupported"}})
-		return
-	}
-	answer := func(option string) {
-		_ = s.send(map[string]any{"jsonrpc": "2.0", "id": m["id"],
-			"result": map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": option}}})
-	}
 	c, known := s.calls[proc.Str(m, "params", "toolCall", "toolCallId")]
 	if !known {
-		answer("reject-once") // 不知道要放行什么，就不放行
+		s.Choose(m, false) // 不知道要放行什么，就不放行
 		return
 	}
 	switch v := s.obs.Check(c); v.Action {
 	case policy.Allow:
-		answer("allow-once")
+		s.Choose(m, true)
 	case policy.Deny:
-		answer("reject-once")
+		s.Choose(m, false)
 	default:
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
-			ok, note := s.obs.Confirm(s.ctx, c, v)
+			ok, note := s.obs.Confirm(s.Ctx, c, v)
 			if ok {
-				answer("allow-once")
+				s.Choose(m, true)
 				return
 			}
 			if note != "" {
@@ -330,7 +267,7 @@ func (s *session) request(m proc.Msg) {
 				s.notes = append(s.notes, note)
 				s.mu.Unlock()
 			}
-			answer("reject-once")
+			s.Choose(m, false)
 		}()
 	}
 }

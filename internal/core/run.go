@@ -359,7 +359,7 @@ func (o *observer) Check(call policy.Call) policy.Verdict {
 	o.c.log(o.a.runID, line)
 	_ = o.c.do(func(b *batch) error {
 		o.a.doing, o.a.dirty = o.short(policy.Describe(call)), true
-		if v.Action == policy.Allow && v.Mutates {
+		if v.Action == policy.Allow && v.Mutates && !call.Hold {
 			o.c.markChanged(b, o.a.runID)
 		}
 		return nil

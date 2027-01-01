@@ -74,7 +74,7 @@ export function Brain({ form, setForm }) {
     ${!trouble && !ready && html`<div class="set"><span>模型</span><span class="waiting">正在问 ${info?.name} 有哪些模型</span></div>`}
     ${ready && html`<div class="set"><span>模型</span><button type="button" class="pick" aria-expanded=${open} onClick=${() => setOpen(!open)}>${model.name || '默认'}<${Icon} name="right" size=${14}/></button></div>
       ${open && html`<${Models} backend=${form.backend} form=${form} choose=${choose}/>`}
-      <div class="set"><span>思考强度<small>想得越深越慢，也越费额度</small></span><${Effort} value=${form.effort} model=${model} onChange=${effort => setForm(f => ({ ...f, effort }))}/></div>`}
+      ${!(c.problem && !model.efforts.length) && html`<div class="set"><span>思考强度<small>想得越深越慢，也越费额度</small></span><${Effort} value=${form.effort} model=${model} onChange=${effort => setForm(f => ({ ...f, effort }))}/></div>`}`}
   </div>`
 }
 

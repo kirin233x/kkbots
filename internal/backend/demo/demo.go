@@ -145,6 +145,8 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	switch {
 	case strings.Contains(req.Prompt, "都有结果了"):
 		return d.say(ctx, obs, "汇总一下：\n\n- **开发**：改好了，在等你验收\n- **助理**：资料整理完了\n\n验收通过就算收工。")
+	case strings.Contains(req.Prompt, "简短汇报进展"):
+		return d.say(ctx, obs, "跟进到了：那边已经有结果，你看一下。")
 	case strings.Contains(req.Prompt, "用户回答"):
 		return d.say(ctx, obs, "明白了，就按你说的做。")
 	case has("出错"):
@@ -210,7 +212,15 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 				return none, err
 			}
 		}
-		return d.say(ctx, obs, "这件慢活做完了。")
+		// 做的过程中用户补充的话，在这一轮里一起回应。
+		more := ""
+		for n := len(req.Followups); n > 0; n-- {
+			f := <-req.Followups
+			_, text, _ := strings.Cut(f.Text, "：")
+			more += "补充也照做了：" + text
+			f.Accept()
+		}
+		return d.say(ctx, obs, "这件慢活做完了。"+more)
 	case has("整理", "文档"):
 		obs.Check(policy.Call{Tool: "Read", Path: filepath.Join(req.Workdir, "README.md")})
 		if err := pause(ctx, 40*d.Delay); err != nil {

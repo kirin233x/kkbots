@@ -33,6 +33,7 @@ type Call struct {
 	Command string // shell 类
 	Path    string // 读写文件类
 	Edits   []Edit // 一次改多个文件的补丁
+	Hold    bool   // 规则放行了也还要问用户，点头之后才算改动
 }
 
 // Edit 是补丁里对一个文件的改动。

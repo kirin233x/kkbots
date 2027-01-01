@@ -1,4 +1,4 @@
-// Package fakellm 是一个假的模型接口（Anthropic Messages 和 OpenAI Responses），让几个后端在不花钱、
+// Package fakellm 是一个假的模型接口（Anthropic Messages、OpenAI Responses 和 Gemini），让几个后端在不花钱、
 // 不要密钥的情况下稳定地发出指定的工具调用。
 //
 // 约定：用户消息里写 <CMD>命令</CMD> 就发一次 shell 调用；写
@@ -91,6 +91,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasSuffix(r.URL.Path, "/responses") && r.Method == http.MethodPost {
 		s.responses(w, body)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, ":streamGenerateContent") {
+		s.gemini(w, body)
 		return
 	}
 	if !strings.HasSuffix(r.URL.Path, "/messages") {

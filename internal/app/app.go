@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kirin233x/kkbots/internal/backend"
+	"github.com/kirin233x/kkbots/internal/backend/antigravity"
 	"github.com/kirin233x/kkbots/internal/backend/claude"
 	"github.com/kirin233x/kkbots/internal/backend/codex"
 	"github.com/kirin233x/kkbots/internal/backend/demo"
@@ -85,10 +86,10 @@ func Open() (*App, error) {
 		release()
 		return nil, err
 	}
-	backends := map[string]backend.Backend{"claude": claude.New(), "codex": codex.New(), "dsh": dsh.New()}
+	backends := map[string]backend.Backend{"claude": claude.New(), "codex": codex.New(), "antigravity": antigravity.New(), "dsh": dsh.New()}
 	// 演示模式：只用脚本假后端，不调用任何模型。
 	if os.Getenv("KKBOTS_DEMO") != "" {
-		backends = map[string]backend.Backend{"claude": demo.New("Claude Code", 1), "codex": demo.New("Codex", 2)}
+		backends = map[string]backend.Backend{"claude": demo.New("Claude Code", 1), "codex": demo.New("Codex", 2), "antigravity": demo.New("Antigravity", 3)}
 	}
 	c, err := core.Open(core.Options{
 		DataDir: dir, Backends: backends, BaseEnv: baseEnv(), Workdir: workdir,

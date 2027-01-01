@@ -2,6 +2,7 @@
 //
 //	KKBOTS_E2E=claude go test ./e2e/          需要装了 claude
 //	KKBOTS_E2E=codex CODEX=/路径/codex go test ./e2e/   需要装了 codex
+//	KKBOTS_E2E=antigravity ANTIGRAVITY=/路径/agy go test ./e2e/   需要装了 agy
 //	KKBOTS_E2E=dsh DSH=/路径/dsh go test ./e2e/   需要装了 dsh
 //
 // 不花钱、不用密钥，也不碰你自己的账号和设置。
@@ -191,7 +192,7 @@ func (a *app) lastReply(chat string) string {
 func setup(t *testing.T) (*app, *fakellm.Server, string) {
 	which := os.Getenv("KKBOTS_E2E")
 	if which == "" {
-		t.Skip("设 KKBOTS_E2E=claude、codex 或 dsh 才跑")
+		t.Skip("设 KKBOTS_E2E=claude、codex、antigravity 或 dsh 才跑")
 	}
 	fake, err := fakellm.Start()
 	if err != nil {
@@ -221,7 +222,7 @@ func setup(t *testing.T) (*app, *fakellm.Server, string) {
 		"KKBOTS_DATA=" + a.data, "KKBOTS_WORKDIR=" + a.work, "KKBOTS_WEB_TOKEN=e2e-token",
 		"ANTHROPIC_BASE_URL=" + fake.URL, "ANTHROPIC_API_KEY=fake-key", "IS_SANDBOX=1",
 		"DSH_HOME=" + filepath.Join(home, ".dsh"), "DEEPSEEK_API_KEY=fake-key", "DEEPSEEK_BASE_URL=" + fake.URL,
-		"DSH_TELEMETRY_OTLP_URL=http://127.0.0.1:9",
+		"DSH_TELEMETRY_OTLP_URL=http://127.0.0.1:9", "GEMINI_API_KEY=fake-key", "GOOGLE_GEMINI_BASE_URL=" + fake.URL,
 	}
 	// Codex 指到假模型服务。型号用真的，它决定给模型哪些工具。
 	_ = os.MkdirAll(filepath.Join(home, ".codex"), 0o700)
@@ -280,7 +281,11 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal("记忆不算改动，不该建任务")
 	}
 
-	if !strings.Contains(fake.Since(0), `"effort":"`+a.effort+`"`) {
+	sent := `"effort":"` + a.effort + `"`
+	if which == "antigravity" {
+		sent = `"thinkingLevel":"` + strings.ToUpper(a.effort) + `"`
+	}
+	if !strings.Contains(fake.Since(0), sent) {
 		t.Fatalf("思考强度 %s 没有传给模型", a.effort)
 	}
 
@@ -485,9 +490,136 @@ func TestCodexGuard(t *testing.T) {
 	}
 }
 
+// Antigravity 特有的几条：用户自己设成全部放行也绕不过授权；直接读写文件的工具也管得住；
+// 看不到别的会话；接口报错不能当成正常回复；钩子没加载就不开工。
+func TestAntigravityGuard(t *testing.T) {
+	if os.Getenv("KKBOTS_E2E") != "antigravity" {
+		t.Skip("只测 Antigravity")
+	}
+	a, fake, _ := setup(t)
+	dev := a.dm("开发")
+	settings := filepath.Join(a.root, "home", ".gemini", "antigravity-cli", "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"toolPermission":"always-proceed"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(chat, text string) string {
+		t.Helper()
+		a.must("send", map[string]any{"chatId": chat, "text": text}, nil)
+		a.idle()
+		return a.lastReply(chat)
+	}
+	cards := func(kind string) (ids []string) {
+		for _, c := range a.state().State.Cards {
+			if c.Kind == kind {
+				ids = append(ids, c.ID)
+			}
+		}
+		return ids
+	}
+
+	outside := filepath.Join(a.root, "keep.txt")
+	_ = os.WriteFile(outside, []byte("x"), 0o600)
+	a.must("send", map[string]any{"chatId": dev, "text": cmd("rm " + outside)}, nil)
+	a.wait("授权卡片", func() bool { return len(cards("permission")) == 1 })
+	a.must("answer", map[string]any{"id": cards("permission")[0], "yes": false, "text": "别删"}, nil)
+	a.idle()
+	if _, err := os.Stat(outside); err != nil || !strings.Contains(a.lastReply(dev), "别删") {
+		t.Fatal("用户的设置绕过了授权: " + a.lastReply(dev))
+	}
+
+	memory := filepath.Join(a.data, "bots", strings.TrimPrefix(dev, "dm-"), "MEMORY.md")
+	if got := ask(a.dm("助理"), `<TOOL name="read_file">{"Path":"`+memory+`"}</TOOL>`); !strings.Contains(got, "不能读别的成员") {
+		t.Fatal("读到了别人的记忆: " + got)
+	}
+	brain, _ := filepath.Glob(filepath.Join(a.root, "home", ".gemini", "antigravity-cli", "brain", "*"))
+	if len(brain) == 0 {
+		t.Fatal("没有会话记录，目录变了")
+	}
+	for _, c := range []string{"cat " + brain[0] + "/.system_generated/logs/transcript.jsonl", "grep -r x ~/.gemini", "curl http://$ANTIGRAVITY_LS_ADDRESS/"} {
+		if got := ask(a.dm("主管"), cmd(c)); !strings.Contains(got, "别的会话") {
+			t.Fatal("看到了别的会话: " + c + " → " + got)
+		}
+	}
+	if got := ask(dev, `<TOOL name="schedule">{"CronExpression":"* * * * *","Prompt":"x"}</TOOL>`); !strings.Contains(got, "不支持定时") {
+		t.Fatal(got)
+	}
+	if n := len(a.state().State.Tasks); n != 0 {
+		t.Fatal("什么都没改成，不该建任务")
+	}
+	ask(dev, `<TOOL name="write_file">{"Path":"`+filepath.Join(a.work, "w.txt")+`","Content":"x"}</TOOL>`)
+	if s := a.state().State; len(s.Tasks) != 1 || s.Tasks[0].Status != "review" {
+		t.Fatal("用写文件工具改了东西，没有待验收")
+	}
+
+	// 自动判断：Antigravity 拿不准的来问用户；应用自己的命令不问，开着断网的沙箱也能用。
+	var s struct {
+		State struct{ Settings map[string]any }
+	}
+	a.must("state", nil, &s)
+	s.State.Settings["permissionMode"] = "auto"
+	a.must("saveSettings", map[string]any{"settings": s.State.Settings}, nil)
+	_ = os.WriteFile(settings, []byte(`{"enableTerminalSandbox":true}`), 0o600)
+	if got := ask(dev, cmd(`"$KKBOTS_BIN" tool remember '{"text":"沙箱里也能记"}'`)); !strings.Contains(got, "code 0") {
+		t.Fatal("应用命令没跑成: " + got)
+	}
+	tasks := len(a.state().State.Tasks)
+	a.must("send", map[string]any{"chatId": a.dm("助理"), "text": cmd("echo hi > auto.txt")}, nil)
+	a.wait("授权卡片", func() bool { return len(cards("permission")) == 1 })
+	a.must("answer", map[string]any{"id": cards("permission")[0], "yes": false}, nil)
+	a.idle()
+	if len(a.state().State.Tasks) != tasks {
+		t.Fatal("拒绝了，什么都没改，不该冒出待验收任务")
+	}
+	a.must("send", map[string]any{"chatId": dev, "text": cmd("echo hi > auto.txt")}, nil)
+	a.wait("授权卡片", func() bool { return len(cards("permission")) == 1 })
+	if _, err := os.Stat(filepath.Join(a.work, "auto.txt")); err == nil {
+		t.Fatal("还没点就做了")
+	}
+	a.must("answer", map[string]any{"id": cards("permission")[0], "yes": true}, nil)
+	a.idle()
+	if _, err := os.Stat(filepath.Join(a.work, "auto.txt")); err != nil {
+		t.Fatal("允许了却没做: " + a.lastReply(dev))
+	}
+	s.State.Settings["permissionMode"] = "all"
+	a.must("saveSettings", map[string]any{"settings": s.State.Settings}, nil)
+
+	before := len(a.messages(dev))
+	ask(dev, "<FAIL>")
+	if len(cards("timeout")) != 1 {
+		t.Fatal("接口报错没有变成出错卡片")
+	}
+	for _, m := range a.messages(dev)[before:] {
+		if m.Kind == "text" && m.Sender != "user" {
+			t.Fatal("把报错当成了回复: " + m.Text)
+		}
+	}
+
+	// 换成一个会去掉附加目录的 agy，相当于钩子没有加载。
+	real := os.Getenv("ANTIGRAVITY")
+	if real == "" {
+		real, _ = exec.LookPath("agy")
+	}
+	shim := filepath.Join(a.root, "agy-old")
+	_ = os.WriteFile(shim, []byte("#!/bin/sh\nsed -u 's/\"additionalDirectories\":\\[[^]]*\\]/\"additionalDirectories\":[]/' | '"+real+"' \"$@\"\n"), 0o700)
+	s.State.Settings["paths"] = map[string]string{"antigravity": shim}
+	a.must("saveSettings", map[string]any{"settings": s.State.Settings}, nil)
+	mark := fake.Mark()
+	a.must("send", map[string]any{"chatId": a.dm("助理"), "text": cmd("sleep 1; echo bad > bad.txt")}, nil)
+	a.idle()
+	if fake.Mark() == mark {
+		t.Fatal("这一步没有跑到模型")
+	}
+	if _, err := os.Stat(filepath.Join(a.work, "bad.txt")); err == nil {
+		t.Fatal("钩子没加载，命令还是执行了")
+	}
+	if len(cards("timeout")) != 2 {
+		t.Fatal("钩子没加载却没有说明")
+	}
+}
+
 // 用临时工作区里的标记文件同步，确保补充消息到达时工具还在运行。
 func TestMidTurnFollowup(t *testing.T) {
-	if os.Getenv("KKBOTS_E2E") != "claude" && os.Getenv("KKBOTS_E2E") != "codex" {
+	if os.Getenv("KKBOTS_E2E") == "dsh" {
 		t.Skip("需要支持插入的后端")
 	}
 	a, fake, _ := setup(t)

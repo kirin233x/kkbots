@@ -1,17 +1,13 @@
 package codex
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"strings"
-	"sync"
 
+	"github.com/kirin233x/kkbots/internal/backend/gate"
 	"github.com/kirin233x/kkbots/internal/backend/proc"
 	"github.com/kirin233x/kkbots/internal/policy"
 )
@@ -23,58 +19,13 @@ import (
 const hookKey = "/<session-flags>/config.toml:pre_tool_use:0:0"
 
 func hookConfig(env []string) string {
-	bin := "kkbots"
-	for _, e := range env {
-		if v, ok := strings.CutPrefix(e, "KKBOTS_BIN="); ok {
-			bin = v
-		}
-	}
-	command, _ := json.Marshal("'" + strings.ReplaceAll(bin, "'", `'\''`) + "' guard")
+	command, _ := json.Marshal("'" + strings.ReplaceAll(gate.Bin(env), "'", `'\''`) + "' guard")
 	// 用户可能隔很久才点，超时给足一天。钩子自己出错时拦下，不放行。
 	return `hooks.PreToolUse=[{matcher="*",hooks=[{type="command",command=` + string(command) + `,timeout=86400,onFailure="block"}]}]`
 }
 
-type guard struct {
-	url  string
-	path string
-	l    net.Listener
-	s    *session
-	done context.CancelFunc
-	ctx  context.Context
-	once sync.Once
-}
-
-func newGuard() (*guard, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
-	}
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	g := &guard{l: l, path: "/" + hex.EncodeToString(b[:])}
-	g.url = "http://" + l.Addr().String() + g.path
-	g.ctx, g.done = context.WithCancel(context.Background())
-	return g, nil
-}
-
-func (g *guard) start(s *session) {
-	g.s = s
-	go func() { _ = http.Serve(g.l, g) }()
-}
-
-func (g *guard) close() {
-	g.once.Do(func() {
-		g.done()
-		_ = g.l.Close()
-	})
-}
-
-// ServeHTTP 回一段钩子输出。空内容表示放行。
-func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != g.path || r.Method != http.MethodPost {
-		http.NotFound(w, r)
-		return
-	}
+// guard 回一段钩子输出。空内容表示放行。
+func (s *session) guard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ToolName  string          `json:"tool_name"`
 		ToolUseID string          `json:"tool_use_id"`
@@ -86,7 +37,6 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := toCall(in.ToolName, in.ToolInput)
-	s := g.s
 	s.mu.Lock()
 	s.calls[in.ToolUseID] = c
 	s.mu.Unlock()
@@ -103,7 +53,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if len(c.Edits) > 0 && c.Command == "" {
 			c.Command = policy.Describe(c)
 		}
-		ok, note := s.obs.Confirm(g.ctx, c, v)
+		ok, note := s.obs.Confirm(s.gate, c, v)
 		if !ok {
 			reason := "用户拒绝了这个操作。"
 			if note != "" {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kirin233x/kkbots/internal/backend"
+	"github.com/kirin233x/kkbots/internal/backend/gate"
 	"github.com/kirin233x/kkbots/internal/backend/proc"
 	"github.com/kirin233x/kkbots/internal/policy"
 )
@@ -44,6 +45,7 @@ type session struct {
 	ctx    context.Context
 	p      *proc.Proc
 	obs    backend.Observer
+	gate   context.Context
 	next   int
 	thread string
 	turn   string
@@ -153,20 +155,21 @@ func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Obse
 	if err != nil {
 		return none, err
 	}
-	g, err := newGuard()
+	g, err := gate.Open()
 	if err != nil {
 		return none, err
 	}
-	defer g.close()
-	s, err := dial(ctx, bin, req, append(append([]string(nil), req.Env...), "KKBOTS_GUARD="+g.url), "-c", hookConfig(req.Env))
+	defer g.Close()
+	s, err := dial(ctx, bin, req, append(append([]string(nil), req.Env...), "KKBOTS_GUARD="+g.URL), "-c", hookConfig(req.Env))
 	if err != nil {
 		return none, err
 	}
 	s.obs = obs
-	g.start(s)
+	s.gate = g.Ctx
+	g.Serve(s.guard)
 	// 先放掉等人点的钩子，再结束进程。
 	defer s.close()
-	defer g.close()
+	defer g.Close()
 	if err := s.loggedIn(); err != nil {
 		return none, err
 	}

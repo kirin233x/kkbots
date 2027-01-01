@@ -19,11 +19,24 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
-      - name: 端到端（真的 Claude Code 和 Codex，假模型）
+      - name: 界面走查（演示模式）
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" SLOW=2 TMPDIR="$RUNNER_TEMP" node e2e/ui/walk.js
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-failures
+          path: ${{ runner.temp }}/kkbots-ui-*/*.png
+          if-no-files-found: ignore
+      - name: 端到端（真的 Claude Code、Codex 和 Antigravity，假模型）
         run: |
           npm install -g @anthropic-ai/claude-code @openai/codex
+          curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir "$RUNNER_TEMP/agy"
           KKBOTS_E2E=claude go test -count=1 -timeout 8m ./e2e/
           KKBOTS_E2E=codex go test -count=1 -timeout 8m ./e2e/
+          KKBOTS_E2E=antigravity ANTIGRAVITY="$RUNNER_TEMP/agy/agy" go test -count=1 -timeout 8m ./e2e/
   macos:
     runs-on: macos-latest
     steps:
@@ -32,11 +45,13 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./internal/...
-      - name: 端到端（真的 Claude Code 和 Codex，假模型）
+      - name: 端到端（真的 Claude Code、Codex 和 Antigravity，假模型）
         run: |
           npm install -g @anthropic-ai/claude-code @openai/codex
+          curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir "$RUNNER_TEMP/agy"
           KKBOTS_E2E=claude go test -count=1 -timeout 8m ./e2e/
           KKBOTS_E2E=codex go test -count=1 -timeout 8m ./e2e/
+          KKBOTS_E2E=antigravity ANTIGRAVITY="$RUNNER_TEMP/agy/agy" go test -count=1 -timeout 8m ./e2e/
       - run: scripts/build-mac.sh
       - name: 启动应用并截图
         run: |
