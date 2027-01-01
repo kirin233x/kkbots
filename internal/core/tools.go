@@ -214,6 +214,9 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		if text == "" {
 			return "", errors.New("text 不能为空")
 		}
+		if secret.MatchString(text) {
+			return "", errors.New("这像是密码或密钥，不能写进记忆。告诉用户放在环境变量或钥匙串里")
+		}
 		if strings.Contains(readFile(memory), "- "+strings.Join(strings.Fields(text), " ")+"\n") {
 			return "已经记过了", nil
 		}

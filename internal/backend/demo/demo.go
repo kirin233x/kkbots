@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,7 +118,7 @@ func pause(ctx context.Context, t time.Duration) error {
 func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
 	var none backend.Result
 	if req.SessionID == "" {
-		obs.Session("demo-" + env(req.Env, "KKBOTS_TICKET")[:8])
+		obs.Session("demo-" + strconv.FormatInt(time.Now().UnixNano(), 36))
 	}
 	name := "bot"
 	if m := nameRe.FindStringSubmatch(req.SystemPrompt); m != nil {
@@ -147,6 +149,17 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return none, err
 	}
 	switch {
+	case req.Trigger == "整理记忆":
+		// 去掉重复的，再补一条。
+		_, now, _ := strings.Cut(req.Prompt, "# 现在的 MEMORY.md\n\n")
+		now, _, _ = strings.Cut(now, "\n\n# 新的对话")
+		var keep []string
+		for _, l := range strings.Split(now, "\n") {
+			if strings.HasPrefix(l, "- ") && !slices.Contains(keep, l) {
+				keep = append(keep, l)
+			}
+		}
+		return d.say(ctx, obs, "<memory>\n"+strings.Join(append(keep, "- 用户习惯先看结论，再看细节"), "\n")+"\n</memory>")
 	case strings.Contains(req.Prompt, "都有结果了"):
 		return d.say(ctx, obs, "汇总一下：\n\n- **开发**：改好了，在等你验收\n- **助理**：资料整理完了\n\n验收通过就算收工。")
 	case strings.Contains(req.Prompt, "简短汇报进展"):
@@ -221,7 +234,7 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		}
 		return d.say(ctx, obs, "[静默]")
 	case has("记住"):
-		if err := tool(req, "remember", map[string]string{"text": strings.TrimSpace(in[strings.Index(in, "记住")+len("记住"):])}); err != nil {
+		if err := tool(req, "remember", map[string]string{"text": strings.TrimLeft(in[strings.Index(in, "记住")+len("记住"):], " ：:，")}); err != nil {
 			return none, err
 		}
 		return d.say(ctx, obs, "记下了。")

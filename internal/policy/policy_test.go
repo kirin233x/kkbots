@@ -136,3 +136,33 @@ func TestCopyOnly(t *testing.T) {
 		t.Error("没有副本时不受影响")
 	}
 }
+
+// 先存进变量再用，和直接写路径一样对待。
+func TestVariables(t *testing.T) {
+	e := Env{Workdir: "/w", DataDir: "/d", BotDir: "/d/bots/a", Home: "/h"}
+	for _, x := range []struct {
+		command string
+		action  Action
+		mutates bool
+	}{
+		{`d='/d/bots/a/skills/x'; mkdir -p "$d" && cat > "$d/SKILL.md" <<'E'
+hi
+E`, Allow, false},
+		{"mkdir -p /d/bots/a/skills/x", Allow, false},
+		{"cp /w/a /d/bots/a/a", Allow, false},
+		{"mkdir -p /w/x", Allow, true},
+		{"d=/w; touch ${d}/a", Allow, true},
+		{"d=/d/bots/b; cat $d/MEMORY.md", Deny, false},
+		{"export D=/d/bots; cat ${D}/b/MEMORY.md", Deny, false},
+		{"d=/d; e=$d/bots/b; cat $e/MEMORY.md", Deny, false},
+		{"d=/h/x; rm -rf $d", Ask, true},
+		{"d=/w/x; rm -rf $d", Allow, true},
+		{"x=/w; rm -rf $y", Ask, true},
+		{"cp /d/bots/b/MEMORY.md /w/a", Deny, true},
+		{"echo 1 | tee /w/a", Allow, true},
+	} {
+		if v := Check(Call{Tool: "Bash", Command: x.command}, e); v.Action != x.action || v.Action == Allow && v.Mutates != x.mutates {
+			t.Errorf("%s: %+v", x.command, v)
+		}
+	}
+}

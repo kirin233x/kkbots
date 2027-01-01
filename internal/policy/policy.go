@@ -236,6 +236,27 @@ type shellState struct {
 	v       Verdict
 	network bool
 	secrets bool
+	vars    map[string]string // 命令里自己定义的变量
+}
+
+var variable = regexp.MustCompile(`\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))`)
+
+// expand 换掉命令里自己定义过的变量。先把路径存进变量再用，也要看得出来是哪里。
+func (s *shellState) expand(word string) string {
+	return variable.ReplaceAllStringFunc(word, func(m string) string {
+		if v, ok := s.vars[strings.Trim(m, "${}")]; ok {
+			return v
+		}
+		return m
+	})
+}
+
+func (s *shellState) expandAll(words []string) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = s.expand(w)
+	}
+	return out
 }
 
 func (s *shellState) ask(category string) {
@@ -295,9 +316,29 @@ func (s *shellState) command(c simple, depth int) {
 }
 
 func (s *shellState) single(c simple, depth int) {
+	c.words, c.reads, c.writes = s.expandAll(c.words), s.expandAll(c.reads), s.expandAll(c.writes)
 	words := c.words
+	set := func(w string) {
+		if s.vars == nil {
+			s.vars = map[string]string{}
+		}
+		name, value, _ := strings.Cut(w, "=")
+		s.vars[name] = value
+	}
+	var assigned []string
 	for len(words) > 0 && assignment.MatchString(words[0]) {
-		words = words[1:]
+		assigned, words = append(assigned, words[0]), words[1:]
+	}
+	if len(words) == 0 { // 带着命令的赋值只对那条命令有效
+		for _, w := range assigned {
+			set(w)
+		}
+	} else if words[0] == "export" || words[0] == "local" || words[0] == "readonly" || words[0] == "declare" {
+		for _, w := range words[1:] {
+			if assignment.MatchString(w) {
+				set(w)
+			}
+		}
 	}
 	for _, w := range append(append([]string{}, c.reads...), words...) {
 		if secretVar.MatchString(w) || secretFile.MatchString(w) {
@@ -400,6 +441,15 @@ func (s *shellState) single(c simple, depth int) {
 	case "mv":
 		if len(paths) > 1 {
 			removes(paths[:len(paths)-1])
+		}
+		writes()
+		isWrite = true
+	case "mkdir", "touch", "chmod", "tee":
+		writes()
+		isWrite = true
+	case "cp", "ln", "install":
+		if len(paths) > 1 { // 前面的只是读
+			paths = paths[len(paths)-1:]
 		}
 		writes()
 		isWrite = true

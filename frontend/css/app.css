@@ -696,6 +696,20 @@ input.name:focus-visible, input.intro:focus-visible, input.bare:focus-visible, t
 .task-archive { margin-top: 12px; overflow-wrap: anywhere; }
 .task-archive summary { color: var(--muted); cursor: pointer; }
 
+/* ---- 记忆整理 ---- */
+.upkeep { margin: 12px 0; padding: 8px 8px 8px 12px; border-radius: var(--r2); box-shadow: 0 0 0 var(--hair) var(--line); }
+.upkeep-head { display: flex; align-items: center; gap: 4px; font-size: var(--f2); color: var(--muted); }
+.upkeep-head span { flex: 1; }
+.upkeep-head button { height: 28px; padding: 0 10px; font-size: var(--f2); }
+.upkeep > p { margin: 4px 0; font-size: var(--f2); }
+.upkeep-diff { padding: 4px 8px 4px 0; max-height: 200px; overflow: auto; font-size: var(--f2); }
+.upkeep-diff p { margin: 2px 0; padding-left: 16px; position: relative; overflow-wrap: anywhere; }
+.upkeep-diff p::before { position: absolute; left: 0; }
+.upkeep-diff .plus { color: var(--good); }
+.upkeep-diff .plus::before { content: '+'; }
+.upkeep-diff .less { color: var(--danger); text-decoration: line-through; text-decoration-thickness: 1px; }
+.upkeep-diff .less::before { content: '−'; }
+
 /* ---- 定时 ---- */
 .routine { display: flex; align-items: center; gap: 8px; padding-right: 10px; border-radius: var(--r2); }
 .routine:hover { background: var(--fill); }

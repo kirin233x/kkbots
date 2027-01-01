@@ -3,6 +3,7 @@
 package core
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -117,6 +118,8 @@ type Core struct {
 	merging  map[string]bool          // 正在合并或退回的任务
 	files    map[string]*savedFile
 	routines map[string]*model.Routine
+	upkeeps  map[string]*upkeep
+	tidying  map[string]context.CancelFunc // 正在整理记忆的 bot
 	subs     map[chan Event]bool
 	order    int64
 	closed   bool
@@ -151,7 +154,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, tidying: map[string]context.CancelFunc{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -164,6 +167,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "card", func(v PendingCard) { c.cards[v.ID] = &v }),
 		store.Load(st, "session", func(v session) { c.sessions[v.Key] = &v }),
 		store.Load(st, "routine", func(v model.Routine) { c.routines[v.ID] = &v }),
+		store.Load(st, "upkeep", func(v upkeep) { c.upkeeps[v.BotID] = &v }),
 		store.Load(st, "file", func(v savedFile) { c.files[v.ID] = &v }),
 		store.Load(st, "settings", func(v savedSettings) { c.settings = v.current() }),
 	)
@@ -217,6 +221,9 @@ func (c *Core) Close() {
 	c.closed = true
 	for _, a := range c.active {
 		a.cancel(errShutdown)
+	}
+	for _, cancel := range c.tidying {
+		cancel()
 	}
 	c.mu.Unlock()
 	close(c.stop)

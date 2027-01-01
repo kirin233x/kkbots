@@ -10,6 +10,7 @@ import { Changes } from './changes.js'
 import { Picture } from './files.js'
 import { RoutineEditor } from './routines.js'
 import { Skills } from './skills.js'
+import { Upkeep } from './memory.js'
 
 const close = () => set({ modal: null })
 
@@ -19,7 +20,8 @@ function BotEditor({ id, tab: first }) {
   const [tab, setTab] = useState(first || 'profile')
   const [files, setFiles] = useState(null)
   const [texts, setTexts] = useState({})
-  useEffect(() => { act('botFiles', { id }).then(f => f && setFiles(f)) }, [id])
+  const reload = () => act('botFiles', { id }).then(f => f && setFiles(f))
+  useEffect(() => { reload() }, [id])
   const fileValue = key => texts[key] ?? files?.[key] ?? ''
 
   const save = async () => {
@@ -37,10 +39,10 @@ function BotEditor({ id, tab: first }) {
     if (await act('deleteBot', { id })) close()
   }
 
-  const editor = (key, hint) => html`<div key=${key} class="tab-page"><p class="muted">${hint}</p>
+  const editor = (key, hint, extra) => html`<div key=${key} class="tab-page"><p class="muted">${hint}</p>${extra}
     <textarea class="file" disabled=${files === null} value=${files === null ? '' : fileValue(key)} onInput=${e => { const v = e.target.value; setTexts(t => ({ ...t, [key]: v })) }} spellcheck="false" aria-label=${key}></textarea></div>`
   const body = tab === 'soul' ? editor('soul', '它是谁、怎么做事、绝不做什么。每次开工都会带上。')
-    : tab === 'memory' ? editor('memory', '只有它自己能看到。它会自己记，你也可以改。')
+    : tab === 'memory' ? editor('memory', '只有它自己能看到。它会自己记，你也可以改。', html`<${Upkeep} id=${id} files=${files} dirty=${texts.memory !== undefined && texts.memory !== files?.memory} reload=${() => { setTexts(({ memory, ...rest }) => rest); reload() }}/>`)
     : tab === 'skills' ? html`<div key="skills" class="tab-page"><${Skills} owner=${id}/></div>`
     : html`<div key="profile" class="tab-page">
       <div class="portrait"><${Avatar} info=${form} size=${92} live=${true} watch=${true}/>
@@ -115,6 +117,7 @@ function Settings() {
         ${page === '任务与权限' && html`<div class="rows">
           <div class="set"><span>放手程度<small>${s.permissionMode === 'auto' ? '后端判断能不能直接做，拿不准的问你' : '都直接做；删外部文件、推送、sudo、外发密钥仍要你点头'}</small></span><${Segments} label="放手程度" value=${s.permissionMode} onChange=${permissionMode => put({ permissionMode })} options=${[['auto', '自动判断'], ['all', '完全放行']]}/></div>
           <div class="set"><span>代码任务用独立副本<small>${s.noCopy ? '直接改你的目录，同一个目录的任务要排队' : '通过后才合进你的目录，几个任务能同时做'}</small></span><${Toggle} label="代码任务用独立副本" on=${!s.noCopy} onChange=${on => put({ noCopy: !on })}/></div>
+          <div class="set"><span>每晚整理记忆<small>夜里闲下来时，每个 bot 用自己的模型整理一遍，会花一点额度</small></span><${Toggle} label="每晚整理记忆" on=${!s.noUpkeep} onChange=${on => put({ noUpkeep: !on })}/></div>
           <div class="set"><span>互相点名上限<small>到了就停下来问你</small></span><${Stepper} label="互相点名上限" value=${s.chainLimit} max=${100} onChange=${chainLimit => put({ chainLimit })}/></div>
           <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>
           <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>

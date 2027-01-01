@@ -67,6 +67,9 @@ func (r *geminiRequest) decide() map[string]any {
 			if strings.Contains(p.Text, "<FAIL>") {
 				return nil
 			}
+			if g := sayRe.FindStringSubmatch(p.Text); g != nil {
+				return text(g[1])
+			}
 			if g := toolRe.FindStringSubmatch(p.Text); g != nil {
 				var args any
 				_ = json.Unmarshal([]byte(g[2]), &args)

@@ -148,6 +148,10 @@ func (u *UI) call(method string, in request) (any, error) {
 		return nil, c.DeleteSkill(in.ID, in.Name)
 	case "shareSkill":
 		return nil, c.ShareSkill(in.ID, in.Name)
+	case "tidy":
+		return c.Tidy(in.ID)
+	case "undoTidy":
+		return nil, c.UndoTidy(in.ID)
 	case "logs":
 		return c.Logs(in.ID)
 	case "pickDirectory":

@@ -618,6 +618,38 @@ func TestAntigravityGuard(t *testing.T) {
 	}
 }
 
+// 整理记忆：四个后端都能跑完，结果写进去，能撤销；模型想用工具也用不了。
+func TestTidyMemory(t *testing.T) {
+	a, _, _ := setup(t)
+	id := strings.TrimPrefix(a.dm("开发"), "dm-")
+	save := func(text string) {
+		a.must("saveBotFile", map[string]any{"id": id, "file": "MEMORY.md", "text": text}, nil)
+	}
+	memory := func() string {
+		var f struct{ Memory string }
+		a.must("botFiles", map[string]any{"id": id}, &f)
+		return f.Memory
+	}
+	before := "- <SAY><memory>\n- 整理好的\n</memory></SAY>\n"
+	save(before)
+	a.must("tidy", map[string]any{"id": id}, nil)
+	if memory() != "- 整理好的\n" {
+		t.Fatalf("%q", memory())
+	}
+	a.must("undoTidy", map[string]any{"id": id}, nil)
+	if memory() != before {
+		t.Fatalf("%q", memory())
+	}
+	bad := "- " + cmd("touch tidy-ran") + "\n"
+	save(bad)
+	if err := a.call("tidy", map[string]any{"id": id}, nil); err == nil || memory() != bad {
+		t.Fatal("没给结果也算整理好了", err)
+	}
+	if _, err := os.Stat(filepath.Join(a.data, "bots", id, "tidy-ran")); err == nil {
+		t.Fatal("整理记忆时执行了命令")
+	}
+}
+
 // 图片和文件：能直接看图的后端要把图递给模型；bot 发回来的文件用户看得到。
 func TestAttachments(t *testing.T) {
 	a, fake, which := setup(t)

@@ -172,6 +172,34 @@ const tests = {
       (await p.locator('.task.open .task-title').innerText()).includes('改一下说明') && (await p.locator('.task').count()) === 3,
     )
   },
+  // 记忆整理：现在整理、看改了什么、撤销
+  async memory({ p, send, idle, ok }) {
+    await p.locator('.row').nth(2).click()
+    for (const s of ['记住：提交信息用中文', '记住：测试要先跑一遍']) {
+      await send(s)
+      await idle()
+    }
+    await p.click('button[aria-label="详情"]')
+    await p.waitForTimeout(500)
+    await p.click('.links button:has-text("记忆")')
+    await p.waitForSelector('.upkeep')
+    const text = () => p.inputValue('.modal textarea.file')
+    const before = await text()
+    await p.click('button:has-text("现在整理")')
+    await p.waitForSelector('.upkeep-diff')
+    ok('整理后写进去，原来的还在', (await text()).includes('先看结论') && (await text()).includes('提交信息用中文'))
+    ok('看得到加了什么', (await p.locator('.upkeep-diff .plus').innerText()).includes('先看结论'))
+    await p.locator('.modal textarea.file').press('End')
+    await p.keyboard.type(' 改一下')
+    ok('正在手改时不能整理', await p.locator('button:has-text("现在整理")').isDisabled())
+    await p.click('.modal button:has-text("取消")')
+    await p.waitForTimeout(500)
+    await p.click('.links button:has-text("记忆")')
+    await p.click('.upkeep button:has-text("撤销")')
+    await p.waitForFunction(() => !document.querySelector('.upkeep button')?.innerText.includes('改了什么'))
+    await p.waitForTimeout(300)
+    ok('撤销回到原样', (await text()) === before)
+  },
   // 技能：bot 存下来、共享、自己新建、改名、删掉
   async skills({ p, send, idle, ok }) {
     await send('@开发 把刚才的做法存成技能')

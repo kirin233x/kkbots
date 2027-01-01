@@ -121,6 +121,9 @@ func (r *responsesRequest) decide(id int) map[string]any {
 				}
 				return map[string]any{"type": "custom_tool_call", "id": "ctc_" + call, "call_id": call, "name": "apply_patch", "input": g[1]}
 			}
+			if g := sayRe.FindStringSubmatch(bs[j].Text); g != nil {
+				return map[string]any{"text": g[1]}
+			}
 			if g := toolRe.FindStringSubmatch(bs[j].Text); g != nil {
 				var args any
 				_ = json.Unmarshal([]byte(g[2]), &args)

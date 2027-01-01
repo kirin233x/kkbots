@@ -2,6 +2,7 @@
 // 不要密钥的情况下稳定地发出指定的工具调用。
 //
 // 约定：用户消息里写 <CMD>命令</CMD> 就发一次 shell 调用；写
+// <SAY>话</SAY> 就照着说；写
 // <TOOL name="X">{JSON}</TOOL> 就发一次指定工具调用（X 可写成 *后缀）；拿到工具结果后原样复述。
 package fakellm
 
@@ -25,6 +26,7 @@ type Server struct {
 }
 
 var (
+	sayRe   = regexp.MustCompile(`(?s)<SAY>(.*?)</SAY>`)
 	cmdRe   = regexp.MustCompile(`(?s)<CMD>(.*?)</CMD>`)
 	patchRe = regexp.MustCompile(`(?s)<PATCH>\n?(.*?)</PATCH>`)
 	toolRe  = regexp.MustCompile(`(?s)<TOOL name="([^"]+)">(.*?)</TOOL>`)
@@ -176,6 +178,9 @@ func (s *Server) decide(req *request, id int) map[string]any {
 			}
 		}
 		for j := len(bs) - 1; j >= 0; j-- {
+			if g := sayRe.FindStringSubmatch(bs[j].Text); g != nil {
+				return text(g[1])
+			}
 			if g := toolRe.FindStringSubmatch(bs[j].Text); g != nil {
 				var input any
 				_ = json.Unmarshal([]byte(g[2]), &input)

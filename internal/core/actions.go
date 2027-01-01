@@ -710,6 +710,11 @@ func (c *Core) DeleteBot(id string) error {
 				b.del("routine", key)
 			}
 		}
+		if cancel := c.tidying[id]; cancel != nil {
+			cancel()
+		}
+		delete(c.upkeeps, id)
+		b.del("upkeep", id)
 		var gone []*model.Task
 		for _, t := range c.tasks {
 			if t.Assignee == id && t.Status != model.Done {
@@ -839,6 +844,7 @@ type BotFiles struct {
 	Soul   string  `json:"soul"`
 	Memory string  `json:"memory"`
 	Skills []Skill `json:"skills"`
+	Tidied Tidied  `json:"tidied"`
 }
 
 func (c *Core) botDir(id string) string { return filepath.Join(c.opt.DataDir, "bots", id) }
@@ -877,7 +883,7 @@ func (c *Core) BotFiles(id string) (BotFiles, error) {
 		return BotFiles{}, errors.New("这个 bot 不存在了")
 	}
 	dir := c.botDir(id)
-	return BotFiles{Dir: dir, Soul: readFile(filepath.Join(dir, "SOUL.md")), Memory: readFile(filepath.Join(dir, "MEMORY.md")), Skills: c.skills(id)}, nil
+	return BotFiles{Dir: dir, Soul: readFile(filepath.Join(dir, "SOUL.md")), Memory: readFile(filepath.Join(dir, "MEMORY.md")), Skills: c.skills(id), Tidied: c.lastTidy(id)}, nil
 }
 
 // SaveBotFile 保存 SOUL.md 或 MEMORY.md。
