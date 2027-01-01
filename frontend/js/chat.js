@@ -11,7 +11,7 @@ import { brainText, useCatalog } from './brain.js'
 import { StateTag, dispatchOf, moodText, plain, taskState } from './status.js'
 
 function Header({ c }) {
-  const open = store.state.tasks.filter(t => t.chatId === c.id && taskState(t).key !== 'done').length
+  const open = store.state.tasks.filter(t => t.chatId === c.id && !['done', 'dropped'].includes(taskState(t).key)).length
   const b = c.kind === 'dm' && bot(c.members[0])
   useCatalog(b?.backend, !!b?.model)
   const newTopic = async () => {
@@ -136,6 +136,7 @@ function Dispatch({ items, head, isNew, chatId }) {
     : count('run') ? ['run', `${count('run')} 件进行中 · 完成 ${count('ok')}/${active.length}`]
     : !active.length ? ['', '已删除']
     : count('ok') === active.length ? ['ok', '都完成了']
+    : active.every(s => s.key === 'done' || s.key === 'dropped') ? ['', '都处理完了']
     : stopped ? ['', `${stopped} 件已停止`]
     : ['', `完成 ${count('ok')}/${active.length}`]
   return html`<div class=${'turn theirs sheet-turn' + (head ? ' head' : '') + (isNew ? ' new' : '')}>

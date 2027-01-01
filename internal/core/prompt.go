@@ -171,6 +171,12 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 		if history != "" {
 			fmt.Fprintf(&b, "\n相关的对话：\n\n%s\n", history)
 		}
+		if task.Copy != nil {
+			fmt.Fprintf(&b, "\n你在一份独立副本里干活：%s（原目录是 %s）。用户通过后，应用会把改动合进原目录。只改副本，任务里写的原目录路径也换成副本里的。不用提交。.env、依赖和构建产物这些 git 忽略的文件不会合进去。\n", bot.Workdir, task.Copy.Dir)
+			if on := c.names(task.Copy.On); on != "" {
+				fmt.Fprintf(&b, "副本里已经带上了 %s 还没验收的改动，你接着它们做。\n", on)
+			}
+		}
 		b.WriteString("\n现在开工。做完后直接回复结果（简短，说清改了什么、怎么确认）。")
 	default:
 		if history != "" {

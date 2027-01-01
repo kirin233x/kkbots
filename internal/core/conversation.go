@@ -85,7 +85,11 @@ func (c *Core) groupProgress(chatID, except string) string {
 		if t.ChatID != chatID || statuses[t.ID] == model.Done {
 			continue
 		}
-		rows = append(rows, fmt.Sprintf("#%d %s（%s）：%s %s", t.Num, t.Title, c.botName(t.Assignee), statuses[t.ID], clip(t.Note, 180)))
+		row := fmt.Sprintf("#%d %s（%s）：%s %s", t.Num, t.Title, c.botName(t.Assignee), statuses[t.ID], clip(t.Note, 180))
+		if t.Copy != nil && len(t.Changes) > 0 {
+			row += "（改动在独立副本 " + t.Copy.Path + "，还没合进用户的目录）"
+		}
+		rows = append(rows, row)
 	}
 	sort.Strings(rows)
 	return strings.Join(rows, "\n")

@@ -91,7 +91,13 @@ func Open() (*App, error) {
 	if os.Getenv("KKBOTS_DEMO") != "" {
 		backends = map[string]backend.Backend{"claude": demo.New("Claude Code", 1), "codex": demo.New("Codex", 2), "antigravity": demo.New("Antigravity", 3)}
 	}
+	// 副本的路径不能有空格，很多编译工具受不了；macOS 的数据目录里有。
+	copies := ""
+	if home, err := os.UserHomeDir(); err == nil && os.Getenv("KKBOTS_DATA") == "" {
+		copies = filepath.Join(home, ".kkbots", "copies")
+	}
 	c, err := core.Open(core.Options{
+		Copies:  copies,
 		DataDir: dir, Backends: backends, BaseEnv: baseEnv(), Workdir: workdir,
 		ToolBin: bin, ToolURL: "http://" + listener.Addr().String(), Minute: time.Minute,
 	})

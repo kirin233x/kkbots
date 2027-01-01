@@ -28,7 +28,7 @@ export function taskState(t) {
   switch (t.status) {
     case 'review': return { key: 'review', tone: 'ask', text: '等你验收' }
     case 'waiting': return { key: 'waiting', tone: 'ask', text: '等你决定' }
-    case 'done': return { key: 'done', tone: 'ok', text: '完成' }
+    case 'done': return t.dropped ? { key: 'dropped', tone: '', text: '没有采用' } : { key: 'done', tone: 'ok', text: '完成' }
     case 'doing': return { key: 'doing', tone: 'run', text: '进行中' }
   }
   return { key: 'todo', tone: '', text: t.note === '已停止' ? '已停止' : '待办' }

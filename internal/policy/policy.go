@@ -59,6 +59,7 @@ func Patch(text string) []Edit {
 // Env 是判断时需要的目录。
 type Env struct {
 	Workdir string
+	Origin  string // 在独立副本里干活时，原来的仓库，不能直接改
 	DataDir string // 应用数据目录
 	BotDir  string // 这个 bot 自己的文件夹
 	Home    string
@@ -135,6 +136,9 @@ func check(c Call, e Env) Verdict {
 		if within(p, e.DataDir) {
 			return Verdict{Action: Deny, Reason: "不能直接改应用数据、通识或别的成员的文件"}
 		}
+		if e.outside(p) {
+			return Verdict{Action: Deny, Reason: e.copyReason()}
+		}
 		return Verdict{Action: Allow, Mutates: true}
 	case kRead:
 		if p := resolve(c.Path, e.Workdir, e); p != "" && forbiddenRead(p, e) {
@@ -145,6 +149,15 @@ func check(c Call, e Env) Verdict {
 		return Verdict{Action: Allow, Mutates: true}
 	}
 	return Verdict{Action: Allow}
+}
+
+// outside 判断是不是绕过副本去改原目录。
+func (e Env) outside(p string) bool {
+	return e.Origin != "" && within(p, e.Origin) && !within(p, e.Workdir)
+}
+
+func (e Env) copyReason() string {
+	return "你在独立副本里干活，用户通过后才合进原目录。改 " + e.Workdir + " 里对应的文件，不要动 " + e.Origin
 }
 
 func forbiddenRead(p string, e Env) bool {
@@ -259,6 +272,10 @@ func (s *shellState) touches(word string, writing bool) {
 		word = word[i+1:]
 	}
 	p := resolve(word, s.cwd, s.env)
+	if writing && p != "" && s.env.outside(p) {
+		s.deny(s.env.copyReason())
+		return
+	}
 	if p == "" || !within(p, s.env.DataDir) || within(p, s.env.BotDir) {
 		return
 	}
@@ -268,6 +285,16 @@ func (s *shellState) touches(word string, writing bool) {
 }
 
 func (s *shellState) command(c simple, depth int) {
+	before := s.v.Mutates
+	s.v.Mutates = false
+	s.single(c, depth)
+	if s.v.Mutates && s.cwd != "" && s.env.outside(s.cwd) { // cd 到原目录再改
+		s.deny(s.env.copyReason())
+	}
+	s.v.Mutates = s.v.Mutates || before
+}
+
+func (s *shellState) single(c simple, depth int) {
 	words := c.words
 	for len(words) > 0 && assignment.MatchString(words[0]) {
 		words = words[1:]
@@ -445,6 +472,16 @@ func (s *shellState) git(args []string) {
 		return
 	}
 	sub, rest := args[i], args[i+1:]
+	if cwd != s.cwd && cwd != "" { // git -C 别处
+		old := s.cwd
+		s.cwd = cwd
+		defer func() {
+			if s.v.Mutates && s.env.outside(cwd) {
+				s.deny(s.env.copyReason())
+			}
+			s.cwd = old
+		}()
+	}
 	for _, a := range rest {
 		s.touches(a, false)
 	}

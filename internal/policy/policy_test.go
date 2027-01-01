@@ -103,3 +103,36 @@ func TestPatch(t *testing.T) {
 		}
 	}
 }
+
+// 在独立副本里干活时，原目录只能看不能改。
+func TestCopyOnly(t *testing.T) {
+	root := t.TempDir()
+	e := Env{Workdir: root + "/copies/1/sub", Origin: root + "/proj", DataDir: root + "/data", BotDir: root + "/data/bots/a", Home: root + "/home"}
+	for command, want := range map[string]Action{
+		"echo x > " + root + "/proj/a":                             Deny,
+		"rm " + root + "/proj/a":                                   Deny,
+		"cd " + root + "/proj && make":                             Deny,
+		"cd " + root + "/proj/x; git commit -am x":                 Deny,
+		"git -C " + root + "/proj commit -am x":                    Deny,
+		"cat " + root + "/proj/a":                                  Allow,
+		"cd " + root + "/proj && git log":                          Allow,
+		"git -C " + root + "/proj log":                             Allow,
+		"cd " + root + "/proj && ls; cd - >/dev/null":              Allow,
+		"echo x > a && make && git commit -am x":                   Allow,
+		"echo x > " + root + "/copies/1/b":                         Allow,
+		"bash -c 'cd " + root + "/proj && touch a'":                Deny,
+		"cp a " + root + "/proj/a":                                 Deny,
+		"cd " + root + "/proj && cd " + root + "/copies/1 && make": Allow,
+	} {
+		if got := Check(Call{Tool: "Bash", Command: command}, e); got.Action != want {
+			t.Errorf("%s: %+v", command, got)
+		}
+	}
+	if Check(Call{Tool: "Edit", Path: root + "/proj/a"}, e).Action != Deny || Check(Call{Tool: "Edit", Path: root + "/copies/1/a"}, e).Action != Allow {
+		t.Error("改文件的工具")
+	}
+	e.Origin = ""
+	if Check(Call{Tool: "Edit", Path: root + "/proj/a"}, e).Action != Allow {
+		t.Error("没有副本时不受影响")
+	}
+}

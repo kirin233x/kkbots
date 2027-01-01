@@ -172,6 +172,42 @@ const tests = {
       (await p.locator('.task.open .task-title').innerText()).includes('改一下说明') && (await p.locator('.task').count()) === 3,
     )
   },
+  // 看改了什么：副本里的通过后才合进来；聊天里直接改的能退回
+  async changes({ p, send, idle, ok, work }) {
+    fs.mkdirSync(work, { recursive: true })
+    const file = name => path.join(work, name)
+    const read = name => (fs.existsSync(file(name)) ? fs.readFileSync(file(name), 'utf8') : null)
+    fs.writeFileSync(file('README.md'), '一\n二\n三\n四\n')
+    await send('@开发 改一下说明')
+    await idle()
+    ok('直接改了目录', read('README.md').includes('开发改过'))
+    ok('卡片列出改了哪些文件', (await p.locator('.card.pending .file').count()) === 2)
+    await p.click('.card.pending button:has-text("不要了")')
+    await p.waitForTimeout(300)
+    await p.click('.modal.small button.danger')
+    await p.waitForSelector('.card.dropped')
+    ok('不要了，文件退回原样', read('README.md') === '一\n二\n三\n四\n' && read('demo-开发.md') === null)
+
+    const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: work })
+    git('init', '-q')
+    git('add', '-A')
+    git('commit', '-qm', 'x')
+    await send('分工做一个功能')
+    await p.waitForSelector('text=汇总一下')
+    await idle()
+    ok('副本里做，没动原目录', read('demo-开发.md') === null)
+    await p.locator('.card.pending .file').first().click()
+    await p.waitForSelector('.patch .add-row')
+    ok('看得到增删的行', (await p.locator('.patch .del-row').count()) === 1 && (await p.locator('.patch').innerText()).includes('开发改过'))
+    await p.locator('.files button').first().focus()
+    await p.keyboard.press('ArrowDown')
+    await p.waitForFunction(() => document.querySelectorAll('.patch .add-row').length === 5)
+    ok('键盘换文件', (await p.locator('.patch-head').innerText()).includes('demo-开发.md'))
+    await p.click('.modal.changes button:has-text("通过")')
+    await p.waitForSelector('.modal.changes', { state: 'detached' })
+    await p.waitForTimeout(400)
+    ok('通过后合进来，窗口关掉', read('README.md').includes('开发改过') && read('demo-开发.md') !== null && (await p.locator('.card.pending').count()) === 0)
+  },
   // 边做边追问、让主管盯着别人做的事
   async follow({ p, send, idle, ok }) {
     await send('@开发 来个慢活')
@@ -370,7 +406,7 @@ async function run(name) {
     await p.goto(url)
     await p.waitForSelector('.composer textarea')
     await p.waitForTimeout(500)
-    await tests[name]({ p, send, idle, ok })
+    await tests[name]({ p, send, idle, ok, work: path.join(dir, 'work') })
   } catch (e) {
     ok('中断：' + e.message.split('\n').slice(0, 3).join(' | '), false)
     await p?.screenshot({ path: path.join(root, `fail-${name}.png`) }).catch(() => {})

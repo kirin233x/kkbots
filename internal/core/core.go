@@ -29,6 +29,7 @@ type Options struct {
 	ToolBin  string   // bot 调应用命令用的可执行文件
 	ToolURL  string   // 命令接口地址
 	Workdir  string   // 默认工作目录
+	Copies   string   // 任务的独立副本放哪，空表示数据目录旁边
 	// Minute 是任务超时的时间单位，测试里调短。
 	Minute time.Duration
 }
@@ -111,6 +112,7 @@ type Core struct {
 	settings model.Settings
 	active   map[string]*active
 	pending  map[string]chan decision // 授权卡片
+	merging  map[string]bool          // 正在合并或退回的任务
 	subs     map[chan Event]bool
 	order    int64
 	closed   bool
@@ -129,6 +131,9 @@ func Open(opt Options) (*Core, error) {
 	if opt.Minute == 0 {
 		opt.Minute = time.Minute
 	}
+	if opt.Copies == "" {
+		opt.Copies = opt.DataDir + "-copies"
+	}
 	for _, d := range []string{opt.DataDir, filepath.Join(opt.DataDir, "bots"), filepath.Join(opt.DataDir, "shared")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
@@ -142,7 +147,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -192,6 +197,7 @@ func (c *Core) Start() {
 		c.reconcileTasks(b)
 		return nil
 	})
+	c.sweep()
 }
 
 // Close 停掉正在干的活（下次打开接着做）并关闭数据库。
@@ -511,6 +517,7 @@ func (c *Core) snapshot() State {
 		if status := statuses[v.ID]; status != v.Status {
 			cp.ChildStatus = status
 		}
+		cp.Merging = c.merging[v.ID]
 		s.Tasks = append(s.Tasks, cp)
 	}
 	for _, v := range c.runs {

@@ -164,6 +164,13 @@ func (c *Core) NewTopic(chatID string) error {
 // AnswerCard 处理卡片。yes 表示允许、同意、继续或通过；text 是附言、回答或打回原因。
 func (c *Core) AnswerCard(id string, yes bool, text string) error {
 	text = strings.TrimSpace(text)
+	c.mu.Lock()
+	card := c.cards[id]
+	review := card != nil && card.Kind == model.Review && yes && c.tasks[card.TaskID] != nil
+	c.mu.Unlock()
+	if review {
+		return c.accept(card.TaskID)
+	}
 	return c.do(func(b *batch) error {
 		card := c.cards[id]
 		if card == nil {
@@ -213,14 +220,13 @@ func (c *Core) AnswerCard(id string, yes bool, text string) error {
 				c.closeCard(b, id, model.CardExpired, "")
 				return nil
 			}
-			if yes {
-				c.approve(b, t)
-			} else {
-				if text == "" {
-					return errors.New("打回时写一句原因")
-				}
-				c.reject(b, t, text)
+			if c.merging[t.ID] {
+				return errors.New("正在处理这个任务的改动，稍等一下")
 			}
+			if text == "" {
+				return errors.New("打回时写一句原因")
+			}
+			c.reject(b, t, text)
 		}
 		c.closeCard(b, id, status, text)
 		return nil
@@ -283,6 +289,12 @@ func (c *Core) answerTimeout(b *batch, card *PendingCard, yes bool) {
 		if t != nil && t.Status == model.Waiting {
 			c.setStatus(b, t, model.Todo)
 		}
+		if t == nil && old != nil && len(old.Changes) > 0 && c.chats[old.ChatID] != nil {
+			// 不再继续，但已经改了的要让用户看到。
+			c.autoTask(b, &active{changes: old.Changes}, old, "没做完，这是出错之前改的。")
+			old.Changes = nil
+			b.put("run", old.ID, old)
+		}
 		return
 	}
 	if old == nil || c.bots[old.BotID] == nil || c.chats[old.ChatID] == nil {
@@ -290,7 +302,7 @@ func (c *Core) answerTimeout(b *batch, card *PendingCard, yes bool) {
 	}
 	root := newID("u")
 	c.root(b, root, old.ChatID)
-	next := &model.Run{BotID: old.BotID, ChatID: old.ChatID, TaskID: old.TaskID, RootID: root, Trigger: old.Trigger, Kind: old.Kind, Changed: old.Changed,
+	next := &model.Run{BotID: old.BotID, ChatID: old.ChatID, TaskID: old.TaskID, RootID: root, Trigger: old.Trigger, Kind: old.Kind, Changed: old.Changed, Before: old.Before,
 		Note: "上一次没有做完（超时或出错）。先检查现状，接着做，不要重复做已经做过的事。"}
 	if t != nil {
 		c.setStatus(b, t, model.Todo)
@@ -368,12 +380,16 @@ func (c *Core) userTask(id string, fn func(*batch, *model.Task) error) error {
 		if t == nil {
 			return errors.New("这个任务不存在了")
 		}
+		if c.merging[id] {
+			return errors.New("正在处理这个任务的改动，稍等一下")
+		}
 		return fn(b, t)
 	})
 }
 
 func (c *Core) approve(b *batch, t *model.Task) {
 	c.setStatus(b, t, model.Done)
+	c.discardCopy(b, t)
 	if parent := c.tasks[t.ParentID]; parent != nil {
 		c.report(b, parent)
 	}
@@ -406,13 +422,7 @@ func (c *Core) restart(b *batch, t *model.Task, note string) {
 
 // ApproveTask 把任务标为完成。只有用户能这么做。
 func (c *Core) ApproveTask(id string) error {
-	return c.userTask(id, func(b *batch, t *model.Task) error {
-		if t.Status == model.Doing || c.hasLiveRun(id) {
-			return errors.New("任务还在进行，先停止")
-		}
-		c.approve(b, t)
-		return nil
-	})
+	return c.accept(id)
 }
 
 // RejectTask 打回任务。
@@ -491,6 +501,9 @@ func (c *Core) deleteTask(b *batch, t *model.Task) {
 		if card.TaskID == t.ID {
 			c.closeCard(b, card.ID, model.CardExpired, "")
 		}
+	}
+	if t.Copy != nil {
+		c.removeCopy(b, t.ID, *t.Copy)
 	}
 	delete(c.tasks, t.ID)
 	b.del("task", t.ID)

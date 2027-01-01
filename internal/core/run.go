@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kirin233x/kkbots/internal/backend"
@@ -45,6 +46,14 @@ type active struct {
 	touched map[string]bool // 本次用命令建过或更新过的任务
 	woke    map[string]bool // 本次已经派了活的 bot
 	asked   bool            // 本次问过用户问题
+
+	snap     sync.Mutex     // 留底时别的动手请求等着
+	before   []model.Change // 第一次动手前的样子
+	changes  []model.Change // 这一轮改了什么
+	compared bool           // 算出来了
+	mixed    bool           // 别的成员也在同一个目录里改
+	dir      string         // 实际在哪里干活
+	origin   string         // 有独立副本时，原来的仓库
 }
 
 func (a *active) stream() Stream {
@@ -163,7 +172,8 @@ func overlap(a, b string) bool {
 	return in(a, b) || in(b, a)
 }
 
-// schedule 挑能开工的叫醒：同一会话串行；任务受并发上限约束，同一工作目录的任务串行。
+// schedule 挑能开工的叫醒：同一会话串行；任务受并发上限约束。
+// 有独立副本的任务互不影响，直接在工作目录里做的，同一个目录要串行。
 func (c *Core) schedule(b *batch) {
 	busy := map[string]bool{}
 	var dirs []string
@@ -177,7 +187,7 @@ func (c *Core) schedule(b *batch) {
 			busy[c.sessionKey(r)] = true
 			if r.Kind == model.TaskRun {
 				tasks++
-				if bot := c.bots[r.BotID]; bot != nil {
+				if bot := c.bots[r.BotID]; bot != nil && !c.isolated(bot, c.tasks[r.TaskID]) {
 					dirs = append(dirs, bot.Workdir)
 				}
 			}
@@ -202,11 +212,14 @@ func (c *Core) schedule(b *batch) {
 			continue
 		}
 		if r.Kind == model.TaskRun {
-			if tasks >= max(c.settings.Concurrency, 1) || slices.ContainsFunc(dirs, func(d string) bool { return overlap(d, bot.Workdir) }) {
+			alone := !c.isolated(bot, task)
+			if tasks >= max(c.settings.Concurrency, 1) || alone && slices.ContainsFunc(dirs, func(d string) bool { return overlap(d, bot.Workdir) }) || c.merging[task.ID] {
 				continue
 			}
 			tasks++
-			dirs = append(dirs, bot.Workdir)
+			if alone {
+				dirs = append(dirs, bot.Workdir)
+			}
 		}
 		busy[key] = true
 		c.begin(b, r, bot, chat, task)
@@ -224,7 +237,7 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	a := &active{follow: make(chan backend.Followup, 16), runID: r.ID, chatID: r.ChatID, botID: r.BotID, taskID: r.TaskID, cancel: cancel, token: newID("") + newID(""),
-		touched: map[string]bool{}, woke: map[string]bool{}}
+		touched: map[string]bool{}, woke: map[string]bool{}, before: r.Before, dir: bot.Workdir}
 	for _, id := range r.Following {
 		a.woke[id] = true
 	}
@@ -237,8 +250,13 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 		c.sessions[key] = s
 	}
 	// 换了后端或工作目录，原来的会话接不上了。
-	if s.Backend != bot.Backend || s.Workdir != bot.Workdir {
-		s.Backend, s.Workdir, s.ID, s.Cursor = bot.Backend, bot.Workdir, "", s.Floor
+	place := bot.Workdir
+	copied := c.isolated(bot, task)
+	if copied {
+		place = c.copyRoot(task)
+	}
+	if s.Backend != bot.Backend || s.Workdir != place {
+		s.Backend, s.Workdir, s.ID, s.Cursor = bot.Backend, place, "", s.Floor
 		b.put("session", key, s)
 	}
 	sessionID, cursor := s.ID, s.Cursor
@@ -260,6 +278,19 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 		go func() {
 			defer c.wg.Done()
 			var res backend.Result
+			if copied {
+				dir, err := c.prepare(ctx, a, botCopy)
+				if cause := context.Cause(ctx); cause != nil {
+					c.finish(a, res, cause, cause)
+					return
+				}
+				if err != nil { // 建不了副本，回去排队，改成直接在原目录做
+					cancel(nil)
+					c.fallback(a, err)
+					return
+				}
+				botCopy.Workdir, req.Workdir = dir, dir
+			}
 			// 构造上下文要读数据库，放在锁外的协程里做。
 			prompt, trigger, seq, err := c.buildPrompt(run, botCopy, chatCopy, cursor, sessionID == "")
 			if err == nil {
@@ -280,6 +311,9 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 			}
 			cause := context.Cause(ctx)
 			cancel(nil)
+			if !errors.Is(cause, errShutdown) {
+				c.compare(a)
+			}
 			c.finish(a, res, err, cause)
 		}()
 	})
@@ -338,7 +372,7 @@ func (o *observer) Reset() {
 func (o *observer) Log(line string) { o.c.log(o.a.runID, line) }
 
 func (o *observer) env() policy.Env {
-	return policy.Env{Workdir: o.bot.Workdir, DataDir: o.c.opt.DataDir, BotDir: o.c.botDir(o.bot.ID), Home: homeOf(o.c.opt.BaseEnv), ToolBin: o.c.opt.ToolBin}
+	return policy.Env{Workdir: o.bot.Workdir, Origin: o.a.origin, DataDir: o.c.opt.DataDir, BotDir: o.c.botDir(o.bot.ID), Home: homeOf(o.c.opt.BaseEnv), ToolBin: o.c.opt.ToolBin}
 }
 
 // short 把活动那一行里的长路径缩短。
@@ -357,6 +391,10 @@ func (o *observer) Check(call policy.Call) policy.Verdict {
 		line += "（已拒绝：" + v.Reason + "）"
 	}
 	o.c.log(o.a.runID, line)
+	// 授权时也可能改东西，一并留底。
+	if v.Mutates && v.Action != policy.Deny || v.Action == policy.Ask {
+		o.c.remember(o.a)
+	}
 	_ = o.c.do(func(b *batch) error {
 		o.a.doing, o.a.dirty = o.short(policy.Describe(call)), true
 		if v.Action == policy.Allow && v.Mutates && !call.Hold {
@@ -462,6 +500,20 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 		r.Ended, r.Activity = time.Now(), ""
 		b.put("run", r.ID, r)
 		t := c.tasks[r.TaskID]
+		if len(a.changes) > 0 {
+			r.Changed = true
+			if t != nil {
+				t.Changed = true
+				c.record(t, a.changes)
+				b.put("task", t.ID, t)
+			}
+		}
+		if t != nil && t.Copy != nil && a.compared && len(a.changes) == 0 {
+			t.Changes = nil // 改了又改回去了
+		}
+		if t != nil && t.Copy != nil && !a.compared && !errors.Is(cause, errShutdown) {
+			t.Changed = true // 算不出改了什么，不能当作没改
+		}
 		switch {
 		case errors.Is(cause, errShutdown):
 			r.Status = model.Interrupted
@@ -471,6 +523,10 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 				c.setStatus(b, t, model.Todo)
 				t.Note = stoppedNote
 				c.report(b, t)
+			}
+			if t == nil && len(a.changes) > 0 && c.chats[r.ChatID] != nil {
+				// 停下来之前已经改了东西，也要让用户看到，能退回来。
+				c.autoTask(b, a, r, "停下来之前改的，可能没做完。")
 			}
 		case errors.Is(cause, errTimeout):
 			r.Status = model.Stopped
@@ -482,6 +538,7 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 				c.addCard(b, m, "decide")
 			}
 		case err != nil:
+			r.Changes = a.changes
 			c.fail(b, r, t, err)
 		default:
 			c.succeed(b, a, r, t, res)
@@ -560,6 +617,7 @@ func (c *Core) succeed(b *batch, a *active, r *model.Run, t *model.Task, res bac
 				c.setStatus(b, t, model.InCheck)
 			default:
 				c.setStatus(b, t, model.Done)
+				c.discardCopy(b, t)
 				if c.progressMap()[t.ID] == model.Done {
 					b.notifies = append(b.notifies, Notification{Kind: "done", Title: c.botName(r.BotID), Body: "做完了：" + t.Title, ChatID: r.ChatID})
 				}
@@ -583,6 +641,7 @@ func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
 	for id := range a.touched {
 		if t := c.tasks[id]; t != nil && t.Assignee == r.BotID && t.Status == model.InCheck {
 			t.Changed = true
+			c.record(t, a.changes)
 			b.put("task", t.ID, t)
 			c.reviewCard(b, r, t)
 			return
@@ -608,6 +667,7 @@ func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
 	}
 	if t := match; t != nil && t.ParentID == "" && (t.Status == model.InCheck || t.Status == model.Doing || t.Status == model.Done) {
 		t.Changed = true
+		c.record(t, a.changes)
 		t.Merged = append(t.Merged, model.Task{Title: title, Creator: r.BotID, Result: clip(reply, 2000), LastRun: r.ID, Created: r.Started})
 		if t.Status == model.Done {
 			c.setStatus(b, t, model.InCheck)
@@ -619,6 +679,7 @@ func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
 	title = clip(strings.TrimSpace(strings.SplitN(title, "\n", 2)[0]), 60)
 	t := c.newTask(b, r.ChatID, title, "", r.BotID, r.BotID, r.RootID)
 	t.Auto, t.Changed, t.Result, t.Reported = true, true, clip(reply, 2000), true
+	c.record(t, a.changes)
 	t.LastRun = r.ID
 	t.Session = chatKey(r.ChatID, r.BotID)
 	c.setStatus(b, t, model.InCheck)
@@ -663,6 +724,9 @@ func (c *Core) report(b *batch, done *model.Task) {
 		}
 		fresh = fresh || !t.Reported && !stopped(t) // 只剩用户自己停掉的，不用汇报
 		state := map[model.TaskStatus]string{model.InCheck: "待验收（用户还没确认）", model.Done: "完成", model.Waiting: "卡住了，等用户决定", model.Todo: "已停止"}[t.Status]
+		if t.Copy != nil && len(t.Changes) > 0 && t.Status == model.InCheck {
+			state += "。改动在独立副本 " + t.Copy.Path + "，通过后才合进用户的目录"
+		}
 		lines = append(lines, fmt.Sprintf("- #%d %s（%s）：%s\n  结果：%s", t.Num, t.Title, c.botName(t.Assignee), state, clip(join(t.Result, t.Note), 800)))
 	}
 	if !fresh {

@@ -67,6 +67,7 @@ const (
 	CardYes     = "yes"
 	CardNo      = "no"
 	CardExpired = "expired"
+	CardDropped = "dropped" // 不要这次的改动
 )
 
 // Card 是卡片消息的内容。
@@ -92,6 +93,35 @@ type Message struct {
 	RunID   string      `json:"runId,omitempty"`
 	RootID  string      `json:"rootId,omitempty"`
 	Created time.Time   `json:"created"`
+}
+
+// File 是改动里的一个文件。
+type File struct {
+	Path   string `json:"path"`
+	Old    string `json:"old,omitempty"` // 改名前的路径
+	Status string `json:"status"`        // A 新增、M 修改、D 删除、R 改名
+	Add    int    `json:"add"`
+	Del    int    `json:"del"`
+	Binary bool   `json:"binary,omitempty"`
+}
+
+// Change 是一个目录从 Base 到 After 的改动。
+type Change struct {
+	Dir   string `json:"dir"`
+	Base  string `json:"base"`
+	After string `json:"after,omitempty"`
+	Files []File `json:"files,omitempty"`
+	More  int    `json:"more,omitempty"`  // 太多没列出来的个数
+	Mixed bool   `json:"mixed,omitempty"` // 期间别的成员也在同一个目录里改
+}
+
+// Copy 是任务的独立副本。改动通过后才合进 Dir。
+type Copy struct {
+	Path string   `json:"path"`
+	Dir  string   `json:"dir"`           // 原来的仓库
+	Sub  string   `json:"sub,omitempty"` // 工作目录在仓库里的位置
+	Base string   `json:"base"`          // 开工时的样子
+	On   []string `json:"on,omitempty"`  // 开工时叠上了哪些还没验收的任务
 }
 
 // TaskStatus 是任务状态。
@@ -127,6 +157,11 @@ type Task struct {
 	Changed     bool       `json:"changed"` // 改过东西，必须用户验收
 	Auto        bool       `json:"auto"`    // 应用自动建的
 	Reported    bool       `json:"reported"`
+	Changes     []Change   `json:"changes,omitempty"` // 改了哪些文件
+	Copy        *Copy      `json:"copy,omitempty"`    // 在独立副本里做
+	Dropped     bool       `json:"dropped,omitempty"` // 用户没有采用，改动退回了
+	InPlace     bool       `json:"inPlace,omitempty"` // 建不了副本，直接在原目录做
+	Merging     bool       `json:"merging,omitempty"` // 正在合进去或退回来，只在界面快照里有
 	Created     time.Time  `json:"created"`
 	Updated     time.Time  `json:"updated"`
 }
@@ -172,6 +207,8 @@ type Run struct {
 	Error     string    `json:"error,omitempty"`
 	Activity  string    `json:"activity,omitempty"` // 正在做什么，一行
 	Changed   bool      `json:"changed,omitempty"`
+	Before    []Change  `json:"before,omitempty"`  // 第一次动手前的样子
+	Changes   []Change  `json:"changes,omitempty"` // 没做完就停了，但已经改了的
 	Order     int64     `json:"order"`
 	Created   time.Time `json:"created"`
 	Started   time.Time `json:"started,omitzero"`
@@ -198,5 +235,6 @@ type Settings struct {
 	Paths          map[string]string `json:"paths"`          // 后端 → 可执行文件的完整路径，没填就自动找
 	Notify         bool              `json:"notify"`
 	UserName       string            `json:"userName"`
-	Theme          string            `json:"theme"` // "system"、"dark"、"light"
+	NoCopy         bool              `json:"noCopy"` // 代码任务也直接在原目录里做
+	Theme          string            `json:"theme"`  // "system"、"dark"、"light"
 }

@@ -38,6 +38,9 @@ func (c *Core) mergeTask(b *batch, source, target string) error {
 	if src.ChatID != dst.ChatID || src.Assignee != dst.Assignee {
 		return errors.New("只能合并同一会话中同一成员的任务")
 	}
+	if src.Copy != nil || dst.Copy != nil {
+		return errors.New("在独立副本里做的任务不能合并")
+	}
 	if src.ParentID != dst.ParentID {
 		return errors.New("不同层级或不同父任务不能合并")
 	}
@@ -82,6 +85,7 @@ func (c *Core) mergeTask(b *batch, source, target string) error {
 	dst.Merged = append(append(dst.Merged, old), src.Merged...)
 	dst.Updated = time.Now()
 	dst.Changed = dst.Changed || src.Changed
+	dst.Changes = append(dst.Changes, src.Changes...)
 	if review {
 		c.setStatus(b, dst, model.InCheck)
 		if dst.LastRun == "" {

@@ -6,6 +6,7 @@ import { Icon, Segments, confirm, time } from './ui.js'
 import { Avatar, moodOf } from './shape.js'
 import { Items, Roll, useAutoHeight, useFocus } from './motion.js'
 import { Reply } from './cards.js'
+import { Changed, discard } from './changes.js'
 import { Mark, liveRun, taskState } from './status.js'
 import { Markdown } from './markdown.js'
 
@@ -32,15 +33,15 @@ function Task({ t, open, onToggle }) {
       ${t.detail && html`<p>${t.detail}</p>`}
       ${t.note && html`<p class="note">${t.note}</p>`}
       ${t.result && html`<div class="result"><${Markdown} text=${t.result}/></div>`}
+      <${Changed} t=${t} limit=${8}/>
+      ${t.copy && html`<p class="faint copy-at">独立副本在 <span class="path">${t.copy.path}</span>${store.host && html`　<button class="link" onClick=${() => act('reveal', { id: t.id })}>打开</button>`}</p>`}
       ${rejecting ? html`<${Reply} focus=${true} placeholder="哪里不行？" action="打回" danger=${true} onSend=${async text => { if (await act('rejectTask', { id: t.id, text })) setRejecting(false) }} onCancel=${() => setRejecting(false)}/>` : html`<div class="actions">
-        ${t.status === 'review' && html`<button class="primary" onClick=${() => act('approveTask', { id: t.id })}>通过</button><button onClick=${() => setRejecting(true)}>打回</button>`}
+        ${t.status === 'review' && html`<button class="primary" disabled=${t.merging} onClick=${() => act('approveTask', { id: t.id })}>${t.merging ? '正在合并…' : '通过'}</button><button disabled=${t.merging} onClick=${() => setRejecting(true)}>打回</button>`}
+        ${!live && t.status !== 'done' && t.changes?.length > 0 && html`<button class="quiet" disabled=${t.merging} onClick=${() => discard(t)}>不要了</button>`}
         ${card && html`<button class="primary" onClick=${jump}>去处理</button>`}
         ${!live && !card && (t.status === 'todo' || t.status === 'waiting') && html`<button onClick=${() => act('startTask', { id: t.id })}>开始</button>`}
         ${!live && (t.status === 'todo' || t.status === 'waiting') && html`<button onClick=${() => act('approveTask', { id: t.id })}>标为完成</button>`}
         ${live && html`<button onClick=${() => act('stopTask', { id: t.id })}>停止</button>`}
-        <span class="spacer"></span>
-        ${t.lastRun && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: t.lastRun, live: !!live } })}>过程</button>`}
-        <button class="quiet" onClick=${remove}>删除</button>
       </div>`}
       ${t.merged?.map((old,i) => html`<details key=${old.id || i} class="task-archive">
         <summary>${old.num ? '已合并 #' + old.num : '补充结果'} · ${old.title}</summary>
@@ -50,7 +51,9 @@ function Task({ t, open, onToggle }) {
         ${old.result && html`<${Markdown} text=${old.result}/>`}
         ${old.lastRun && html`<button class="link" onClick=${() => set({modal:{type:'log',runId:old.lastRun}})}>查看原执行过程</button>`}
       </details>`)}
-      <p class="faint">#${t.num}　${t.creator === 'user' ? '你' : name(t.creator)}建于 ${time(t.created)}</p>
+      <div class="task-foot"><span>#${t.num}　${t.creator === 'user' ? '你' : name(t.creator)}建于 ${time(t.created)}</span>
+        ${t.lastRun && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: t.lastRun, live: !!live } })}>过程</button>`}
+        <button class="quiet" onClick=${remove}>删除</button></div>
     </div>`}
   </div>`
 }
@@ -84,7 +87,7 @@ function Tasks({ c }) {
   const top = useRef()
   useAutoHeight(top)
   const tasks = store.state.tasks.filter(t => t.chatId === c.id).sort((a, b) => b.num - a.num)
-  const tone = new Map(tasks.map(t => [t.id, taskState(t).tone]))
+  const tone = new Map(tasks.map(t => { const s = taskState(t); return [t.id, s.key === 'dropped' ? 'ok' : s.tone] }))
   // 从别处点过来的，直接展开那一个。
   const target = store.task
   useEffect(() => {

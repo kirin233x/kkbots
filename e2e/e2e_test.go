@@ -617,6 +617,53 @@ func TestAntigravityGuard(t *testing.T) {
 	}
 }
 
+// 代码任务在独立副本里做：原目录不动，打回后接着原会话，通过才合进来。
+func TestIndependentCopy(t *testing.T) {
+	a, fake, _ := setup(t)
+	_ = os.WriteFile(filepath.Join(a.work, "main.txt"), []byte("1\n2\n3\n"), 0o600)
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"}} {
+		c := exec.Command("git", args...)
+		c.Dir = a.work
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+	}
+	dev := a.dm("开发")
+	a.must("createTask", map[string]any{"chatId": dev, "title": "副本任务甲", "detail": cmd("echo 4 >> main.txt && pwd"), "assignee": strings.TrimPrefix(dev, "dm-")}, nil)
+	task := func() (id, status string) {
+		for _, x := range a.state().State.Tasks {
+			if x.Title == "副本任务甲" {
+				return x.ID, x.Status
+			}
+		}
+		return "", ""
+	}
+	inReview := func() bool { _, s := task(); return s == "review" }
+	read := func() string { b, _ := os.ReadFile(filepath.Join(a.work, "main.txt")); return string(b) }
+	a.wait("待验收", inReview)
+	a.idle()
+	id, _ := task()
+	if read() != "1\n2\n3\n" {
+		t.Fatal("动了原目录")
+	}
+	var patch struct{ Text string }
+	a.must("diff", map[string]any{"id": id, "before": 0, "file": "main.txt"}, &patch)
+	if !strings.Contains(patch.Text, "+4") || !strings.Contains(a.lastReply(dev), "data-copies") {
+		t.Fatal(patch.Text, a.lastReply(dev))
+	}
+	mark := fake.Mark()
+	a.must("rejectTask", map[string]any{"id": id, "text": "再来一遍"}, nil)
+	a.wait("重做", func() bool { return fake.Mark() > mark && inReview() })
+	a.idle()
+	if !strings.Contains(fake.Since(mark), "echo 4") {
+		t.Fatal("打回后没有接着原来的会话")
+	}
+	a.must("approveTask", map[string]any{"id": id}, nil)
+	if read() != "1\n2\n3\n4\n4\n" {
+		t.Fatalf("没有合进来: %q", read())
+	}
+}
+
 // 用临时工作区里的标记文件同步，确保补充消息到达时工具还在运行。
 func TestMidTurnFollowup(t *testing.T) {
 	if os.Getenv("KKBOTS_E2E") == "dsh" {

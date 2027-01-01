@@ -691,6 +691,62 @@ input.name:focus-visible, input.intro:focus-visible, input.bare:focus-visible, t
 .task-archive { margin-top: 12px; overflow-wrap: anywhere; }
 .task-archive summary { color: var(--muted); cursor: pointer; }
 
+/* ---- 改动 ---- */
+.changed { margin: 10px 0 4px; }
+.changed-head { display: flex; align-items: center; gap: 8px; font-size: var(--f2); color: var(--muted); padding: 2px 0 4px; }
+.count { display: inline-flex; gap: 6px; font-size: var(--f1); font-variant-numeric: tabular-nums; flex: none; }
+.count i { font-style: normal; }
+.count .plus { color: var(--good); }
+.count .less { color: var(--danger); }
+.file, .files button { display: flex; align-items: center; gap: 8px; width: calc(100% + 16px); margin: 0 -8px; height: 28px; padding: 0 8px; border-radius: var(--r1); background: none; font-size: var(--f2); font-weight: 400; color: var(--body); text-align: left; }
+.file:hover:not(:disabled) { background: var(--fill); }
+.file:disabled { opacity: 1; cursor: default; }
+.file.rest { color: var(--muted); padding-left: 22px; line-height: 28px; }
+.file-name { flex: 1; min-width: 0; display: flex; white-space: nowrap; }
+.file-name .in { color: var(--faint); overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.file-name b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; flex: 0 2 auto; min-width: 40px; }
+.kind { width: 6px; height: 6px; border-radius: 2px; flex: none; background: var(--accent-text); }
+.kind.kA { background: var(--good); }
+.kind.kD { background: var(--danger); }
+.no-files { font-size: var(--f2); }
+.copy-at { overflow-wrap: anywhere; }
+
+.modal.changes { width: min(1080px, 100%); height: min(760px, 100%); display: flex; flex-direction: column; }
+.changes > header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changes > .body { flex: 1; min-height: 0; height: auto !important; max-height: none; display: grid; grid-template-columns: 264px minmax(0, 1fr); padding: 0; overflow: hidden; border-top: var(--hair) solid var(--line); border-bottom: var(--hair) solid var(--line); }
+.files { position: relative; isolation: isolate; overflow: auto; padding: 8px; border-right: var(--hair) solid var(--line); }
+.files button { width: 100%; margin: 0; height: 32px; position: relative; }
+.files button[data-on="true"] { color: var(--accent-text); }
+.patch-box { overflow: auto; background: var(--code); min-width: 0; }
+.patch-box:focus-visible { outline-offset: -2px; }
+.patch-head { position: sticky; top: 0; left: 0; z-index: 1; display: flex; gap: 8px; align-items: center; padding: 8px 16px; background: var(--code); border-bottom: var(--hair) solid var(--line); font-size: var(--f2); color: var(--muted); }
+.patch-head code { color: var(--text); overflow-wrap: anywhere; }
+.patch { border-collapse: collapse; min-width: 100%; font: var(--f1)/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 4; }
+.patch td { box-shadow: none; }
+.patch tr:not([class*="row"]):hover { background: none; }
+.patch td { padding: 0; vertical-align: top; }
+.patch .no { width: 1%; min-width: 40px; padding: 0 8px; text-align: right; color: var(--faint); user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; }
+.patch .src { white-space: pre; padding-right: 16px; color: var(--body); -webkit-user-select: text; user-select: text; }
+.patch .sign { display: inline-block; width: 16px; color: var(--faint); user-select: none; -webkit-user-select: none; }
+.add-row { background: color-mix(in srgb, var(--good) 11%, transparent); }
+.add-row .sign { color: var(--good); }
+.del-row { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.del-row .sign { color: var(--danger); }
+.gap-line td { padding: 4px 16px; color: var(--faint); background: var(--fill); }
+.modal.changes > footer { padding: 12px 24px; }
+.foot-in { flex: 1; min-width: 0; }
+.task-foot { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-size: var(--f1); color: var(--faint); }
+.task-foot span { flex: 1; }
+.task-foot button { height: 28px; padding: 0 8px; font-size: var(--f1); }
+.foot-in .actions { margin: 0; align-items: center; }
+.foot-in .reply { margin: 0; }
+.where { font-size: var(--f1); }
+@media (max-width: 760px) {
+  .changes > .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .files { max-height: 132px; border-right: 0; border-bottom: var(--hair) solid var(--line); }
+  .where { display: none; }
+}
+
 /* WebKit 的底层滚动条可能绘制在弹窗上方。保留布局和滚动位置，只隐藏底层。 */
 body:has(.modal.preferences) .layout { visibility: hidden; }
 body:has(.modal.preferences) .layout ::-webkit-scrollbar-thumb { background: transparent; }

@@ -4,6 +4,7 @@ import { store, set, act, name } from './store.js'
 import { Markdown } from './markdown.js'
 import { Icon } from './ui.js'
 import { useAutoHeight, useFocus } from './motion.js'
+import { Changed, discard } from './changes.js'
 
 const done = {
   permission: { yes: '已允许', no: '已拒绝' },
@@ -11,7 +12,7 @@ const done = {
   proposal: { yes: '已写入通识', no: '没有写入' },
   limit: { yes: '已放行', no: '已停在这里' },
   timeout: { yes: '接着做了', no: '先放着' },
-  review: { yes: '已通过', no: '已打回', merged: '已合并至' },
+  review: { yes: '已通过', no: '已打回', merged: '已合并至', dropped: '没有采用' },
 }
 
 const label = { permission: '需要你点头', question: '想问你', proposal: '想写进通识', limit: '先停一下', timeout: '没做完', review: '等你验收' }
@@ -86,9 +87,11 @@ export function Card({ m, inChat, near }) {
       title = task?.title || c.title
       meta = task && [!inChat && name(task.assignee), `任务 #${task.num}`, task.creator !== 'user' && task.creator !== task.assignee && `${name(task.creator)}派的`].filter(Boolean).join(' · ')
       body = task?.result && !near ? html`<div class=${'result' + (inChat ? ' brief' : '')}><${Markdown} text=${task.result}/></div>` : null
+      if (task) body = html`${body}<${Changed} t=${task}/>`
       actions = rejecting ? html`<${Reply} focus=${true} placeholder="哪里不行？会带着这句话接着改" action="打回" danger=${true} busy=${busy} onSend=${t => answer(false, t)} onCancel=${() => setRejecting(false)}/>` : html`
-        <button class="primary" disabled=${busy} onClick=${() => answer(true)}>通过</button>
-        <button disabled=${busy} onClick=${() => setRejecting(true)}>打回</button>
+        <button class="primary" disabled=${busy || task?.merging} onClick=${() => answer(true)}>${task?.merging ? '正在合并…' : '通过'}</button>
+        <button disabled=${busy || task?.merging} onClick=${() => setRejecting(true)}>打回</button>
+        ${task?.changes?.length > 0 && html`<button class="quiet" disabled=${busy || task.merging} onClick=${() => discard(task)}>不要了</button>`}
         ${task?.merged?.length > 0 && inChat && html`<button class="quiet" onClick=${() => set({panel:'tasks',task:task.id})}>合并记录 (${task.merged.length})</button>`}
         ${task && store.display.process && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: task.lastRun } })}>看过程</button>`}`
       break

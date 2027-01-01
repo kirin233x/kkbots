@@ -234,7 +234,14 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 			return none, err
 		}
 		if ok {
-			_ = os.WriteFile(path, []byte("# 演示改动\n"), 0o644)
+			_ = os.WriteFile(path, []byte("# 登录页表单校验\n\n- 邮箱要带 @\n- 密码至少 8 位\n- 错误显示在输入框下面\n"), 0o644)
+			// 有 README 就顺手改一行，看得到修改的差异。
+			readme := filepath.Join(req.Workdir, "README.md")
+			if b, err := os.ReadFile(readme); err == nil && obs.Check(policy.Call{Tool: "Write", Path: readme}).Action == policy.Allow {
+				lines := strings.Split(string(b), "\n")
+				lines[len(lines)/2] += "（" + name + "改过）"
+				_ = os.WriteFile(readme, []byte(strings.Join(lines, "\n")), 0o644)
+			}
 		}
 		if err := pause(ctx, 40*d.Delay); err != nil {
 			return none, err

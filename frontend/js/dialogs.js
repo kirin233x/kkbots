@@ -6,6 +6,7 @@ import { Avatar, Cluster } from './shape.js'
 import { Glide, Presence } from './motion.js'
 import { Looks } from './create.js'
 import { Brain, Folder } from './brain.js'
+import { Changes } from './changes.js'
 
 const close = () => set({ modal: null })
 
@@ -113,6 +114,7 @@ function Settings() {
         </div>`}
         ${page === '任务与权限' && html`<div class="rows">
           <div class="set"><span>放手程度<small>${s.permissionMode === 'auto' ? '后端判断能不能直接做，拿不准的问你' : '都直接做；删外部文件、推送、sudo、外发密钥仍要你点头'}</small></span><${Segments} label="放手程度" value=${s.permissionMode} onChange=${permissionMode => put({ permissionMode })} options=${[['auto', '自动判断'], ['all', '完全放行']]}/></div>
+          <div class="set"><span>代码任务用独立副本<small>${s.noCopy ? '直接改你的目录，同一个目录的任务要排队' : '通过后才合进你的目录，几个任务能同时做'}</small></span><${Toggle} label="代码任务用独立副本" on=${!s.noCopy} onChange=${on => put({ noCopy: !on })}/></div>
           <div class="set"><span>互相点名上限<small>到了就停下来问你</small></span><${Stepper} label="互相点名上限" value=${s.chainLimit} max=${100} onChange=${chainLimit => put({ chainLimit })}/></div>
           <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>
           <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
@@ -224,6 +226,7 @@ function dialog(m) {
     case 'settings': return html`<${Settings} key="settings"/>`
     case 'common': return html`<${Common} key="common"/>`
     case 'log': return html`<${Log} key=${'log' + m.runId} runId=${m.runId} live=${m.live}/>`
+    case 'changes': return html`<${Changes} key=${'changes' + m.taskId} taskId=${m.taskId} first=${m.key} close=${close}/>`
     case 'switcher': return html`<${Switcher} key="switcher"/>`
   }
   return null

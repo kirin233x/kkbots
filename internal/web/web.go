@@ -75,6 +75,10 @@ func (u *UI) call(method string, in request) (any, error) {
 		return nil, c.ApproveTask(in.ID)
 	case "rejectTask":
 		return nil, c.RejectTask(in.ID, in.Text)
+	case "discardTask":
+		return nil, c.DiscardTask(in.ID)
+	case "diff":
+		return c.Diff(in.ID, int(in.Before), in.File)
 	case "startTask":
 		return nil, c.StartTask(in.ID)
 	case "stopTask":
@@ -135,6 +139,11 @@ func (u *UI) reveal(id string) error {
 				return err
 			}
 			return u.Host.Reveal(files.Dir)
+		}
+	}
+	for _, t := range s.Tasks {
+		if t.ID == id && t.Copy != nil {
+			return u.Host.Reveal(t.Copy.Path)
 		}
 	}
 	return errors.New("找不到要打开的目录")
