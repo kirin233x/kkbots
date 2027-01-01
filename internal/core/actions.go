@@ -61,19 +61,7 @@ func (c *Core) Send(chatID, text string, files ...string) error {
 		c.root(b, m.ID, chatID)
 		for _, id := range targets {
 			if c.bots[id] != nil {
-				q := c.enqueue(b, &model.Run{BotID: id, ChatID: chatID, RootID: m.ID, Trigger: m.ID, Kind: model.ChatRun})
-				c.offer(b, q, m)
-				if chat.Kind == model.Group && id == chat.Leader && wantsUpdates(text) {
-					for _, other := range c.runs {
-						if other.ChatID == chatID && other.BotID != id && other.RootID != m.ID && other.Kind != model.ReportRun && (other.Status == model.Running || other.Status == model.Queued) {
-							if !slices.Contains(q.Following, other.BotID) {
-								q.Following = append(slices.Clone(q.Following), other.BotID)
-							}
-							other.Watcher = id
-							b.put("run", other.ID, other)
-						}
-					}
-				}
+				c.reach(b, chat, id, m)
 			}
 		}
 		if len(targets) == 0 {
@@ -444,7 +432,7 @@ func (c *Core) reject(b *batch, t *model.Task, reason string) {
 			c.closeCard(b, card.ID, model.CardNo, brief(reason))
 		}
 	}
-	c.restart(b, t, "用户打回了上次的结果。原因："+reason)
+	c.restart(b, t, "用户打回了上次的结果。原因："+reason).Greet = true
 	t.Note = "打回：" + brief(reason)
 }
 
@@ -454,12 +442,12 @@ func brief(s string) string {
 }
 
 // restart 让任务接着原来的会话再做一次。
-func (c *Core) restart(b *batch, t *model.Task, note string) {
+func (c *Core) restart(b *batch, t *model.Task, note string) *model.Run {
 	root := newID("u")
 	c.root(b, root, t.ChatID)
 	c.setStatus(b, t, model.Todo)
 	t.RootID = root
-	c.enqueue(b, &model.Run{BotID: t.Assignee, ChatID: t.ChatID, TaskID: t.ID, RootID: root, Kind: model.TaskRun, Note: note})
+	return c.enqueue(b, &model.Run{BotID: t.Assignee, ChatID: t.ChatID, TaskID: t.ID, RootID: root, Kind: model.TaskRun, Note: note})
 }
 
 // ApproveTask 把任务标为完成。只有用户能这么做。
@@ -509,20 +497,7 @@ func (c *Core) StartTask(id string) error {
 // StopTask 只停这一个任务。
 func (c *Core) StopTask(id string) error {
 	return c.userTask(id, func(b *batch, t *model.Task) error {
-		for _, a := range c.active {
-			if a.taskID == id {
-				a.cancel(errStopped)
-			}
-		}
-		for _, r := range c.runs {
-			if r.TaskID == id && (r.Status == model.Queued || r.Status == model.Held) {
-				r.Status = model.Stopped
-				b.put("run", r.ID, r)
-				c.setStatus(b, t, model.Todo)
-				t.Note = stoppedNote
-				c.report(b, t)
-			}
-		}
+		c.stopTask(b, t)
 		return nil
 	})
 }

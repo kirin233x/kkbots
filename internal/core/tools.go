@@ -171,6 +171,35 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		b.put("task", t.ID, t)
 		return "已更新", nil
 
+	case "tell_task", "stop_task":
+		var t *model.Task
+		for _, x := range c.tasks {
+			if x.ChatID == chat.ID && x.Num == in.Num {
+				t = x
+			}
+		}
+		switch {
+		case t == nil:
+			return "", errors.New("没有这个任务")
+		case t.Assignee != bot.ID && t.Creator != bot.ID && bot.ID != chat.Leader:
+			return "", errors.New("只能管自己负责或自己派出的任务")
+		case t.Status == model.Done || t.Status == model.InCheck:
+			return "", errors.New("任务已经做完了。要改的话让用户打回，或者另建一个")
+		case t.ID == a.taskID:
+			return "", errors.New("这就是你正在做的任务，直接做")
+		}
+		if name == "tell_task" {
+			if text == "" {
+				return "", errors.New("text 不能为空")
+			}
+			return c.tellTask(b, t, text), nil
+		}
+		if r.Trigger == "" || r.Trigger != r.RootID {
+			return "", errors.New("只有用户叫停时才能停")
+		}
+		c.stopTask(b, t)
+		return "已停下", nil
+
 	case "list_tasks":
 		statuses := c.progressMap()
 		var list []*model.Task

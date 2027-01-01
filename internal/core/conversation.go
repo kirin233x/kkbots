@@ -25,46 +25,58 @@ func (a *active) visible(tail string) string {
 }
 
 // 同会话的追问先落库，再尝试交给当前轮。只有确认送达才撤掉对应的候补轮次。
-func (c *Core) offer(b *batch, q *model.Run, m *model.Message) {
-	if q.Kind != model.ChatRun || q.Note != "" {
+// replied 是已经抽空回过的话，空着表示还没回。
+func (c *Core) offer(b *batch, q *model.Run, list []model.Message, replied string) {
+	a := c.engaged(q.ChatID, q.BotID)
+	if q.Kind != model.ChatRun || q.Note != "" || a == nil {
 		return
 	}
-	for _, a := range c.active {
-		if a.chatID != q.ChatID || a.botID != q.BotID || a.taskID != "" || c.runs[a.runID] == nil || c.runs[a.runID].Status != model.Running {
-			continue
+	last := list[len(list)-1]
+	text := "用户补充（先用一句话回应这条，再在当前轮处理，不重复已做的工作）："
+	if replied != "" {
+		text = "用户补充（你刚才已经抽空回过他：「" + clip(replied, 300) + "」，不用再回应；把它用到手上的活里，已经做好的不重做）："
+	}
+	for i, m := range list {
+		if i > 0 {
+			text += "\n"
 		}
-		b.after = append(b.after, func() {
-			f := backend.Followup{Text: "用户补充（请在当前轮优先处理，不重复已做的工作）：" + m.Text + c.listFiles(m.Files), Accept: func() {
-				_ = c.do(func(tx *batch) error {
-					if c.active[a.runID] != a || c.runs[q.ID] != q || q.Status != model.Queued {
-						return nil
-					}
-					if q.Trigger == m.ID && q.Kind == model.ChatRun && q.Note == "" {
-						delete(c.runs, q.ID)
-						tx.del("run", q.ID)
-					}
+		text += m.Text + c.listFiles(m.Files)
+	}
+	b.after = append(b.after, func() {
+		f := backend.Followup{Text: text, Accept: func() {
+			_ = c.do(func(tx *batch) error {
+				if c.active[a.runID] != a || c.runs[q.ID] != q || q.Status != model.Queued {
+					return nil
+				}
+				if q.Trigger == last.ID && q.Kind == model.ChatRun && q.Note == "" {
+					delete(c.runs, q.ID)
+					tx.del("run", q.ID)
+				}
+				for _, m := range list {
 					if m.Seq == a.seq+1 {
 						a.seq = m.Seq
+					} else {
+						a.took = append(a.took, m.Seq)
 					}
-					a.doing = "已收到补充，正在处理"
-					a.dirty = true
-					return nil
-				})
-			}}
-			select {
-			case a.follow <- f:
-			default:
-			}
-		})
-		return
-	}
+				}
+				a.replyTo = last.ID // 接下来说的都是回这一条
+				a.doing = "看到你的新消息了"
+				a.dirty = true
+				return nil
+			})
+		}}
+		select {
+		case a.follow <- f:
+		default:
+		}
+	})
 }
 
 // 只提供本群公开任务和运行状态，不把别人的命令、私聊或日志注入提示词。
 func (c *Core) liveChats(chatID, except string) string {
 	var rows []string
 	for _, r := range c.runs {
-		if r.ChatID != chatID || r.ID == except || r.TaskID != "" {
+		if r.ChatID != chatID || r.ID == except || r.TaskID != "" || r.Kind == model.AsideRun {
 			continue
 		}
 		state := map[model.RunStatus]string{model.Running: "正在处理", model.Queued: "等待对话轮次", model.Held: "等用户放行"}[r.Status]

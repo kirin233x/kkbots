@@ -137,6 +137,9 @@ type Message struct {
 	TaskID  string       `json:"taskId,omitempty"`
 	RunID   string       `json:"runId,omitempty"`
 	RootID  string       `json:"rootId,omitempty"`
+	ReplyTo string       `json:"replyTo,omitempty"` // 回的是用户的哪条消息
+	Aside   bool         `json:"aside,omitempty"`   // 忙的时候抽空回的，原来的会话里没有
+	Live    bool         `json:"live,omitempty"`    // 还在往下写
 	Created time.Time    `json:"created"`
 }
 
@@ -220,6 +223,7 @@ const (
 	ChatRun   RunKind = "chat"
 	TaskRun   RunKind = "task"
 	ReportRun RunKind = "report"
+	AsideRun  RunKind = "aside" // 忙着的时候抽空回一句
 )
 
 // RunStatus 是一次叫醒的状态。
@@ -250,6 +254,8 @@ type Run struct {
 	Status    RunStatus `json:"status"`
 	Note      string    `json:"note,omitempty"` // 给 bot 的附加说明
 	Attempt   int       `json:"attempt,omitempty"`
+	Asks      []string  `json:"asks,omitempty"`  // 要回的是哪几条；对话轮次里有，说明已经先回过了
+	Greet     bool      `json:"greet,omitempty"` // 用户在等，动手之前先回一句
 	Error     string    `json:"error,omitempty"`
 	Activity  string    `json:"activity,omitempty"` // 正在做什么，一行
 	Changed   bool      `json:"changed,omitempty"`

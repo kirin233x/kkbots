@@ -29,8 +29,26 @@ var (
 	sayRe   = regexp.MustCompile(`(?s)<SAY>(.*?)</SAY>`)
 	cmdRe   = regexp.MustCompile(`(?s)<CMD>(.*?)</CMD>`)
 	patchRe = regexp.MustCompile(`(?s)<PATCH>\n?(.*?)</PATCH>`)
+	asideRe = regexp.MustCompile(`(?s)<ASIDE>(.*?)</ASIDE>`)
 	toolRe  = regexp.MustCompile(`(?s)<TOOL name="([^"]+)">(.*?)</TOOL>`)
 )
+
+// 应用提醒「先回一句再动手」时的原话。假模型照做：说一句，再把刚才的操作重来一遍。
+const (
+	reminder = "用户还在等你回应"
+	polite   = "好，我来做"
+)
+
+// aside 认出忙时抽空回话的提示词。最后一段 <ASIDE> 里是要回的话，没写就转交。
+func aside(text string) (string, bool) {
+	if !strings.Contains(text, "你手上的活") || !strings.Contains(text, "第一行只写一个标记") {
+		return "", false
+	}
+	if all := asideRe.FindAllStringSubmatch(text, -1); len(all) > 0 {
+		return all[len(all)-1][1], true
+	}
+	return "[转]", true
+}
 
 // Start 在本机随机端口上启动。
 func Start() (*Server, error) {
@@ -124,6 +142,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"id": fmt.Sprintf("msg_fake_%d", id), "type": "message", "role": "assistant",
 		"model": req.Model, "content": []any{content}, "stop_reason": stop, "usage": usage,
 	}
+	before, _ := content["before"].(string)
+	delete(content, "before")
 	if !req.Stream {
 		writeJSON(w, msg)
 		return
@@ -139,18 +159,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	msg["content"], msg["stop_reason"] = []any{}, nil
 	event("message_start", map[string]any{"message": msg})
+	at := 0
+	if before != "" {
+		event("content_block_start", map[string]any{"index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+		event("content_block_delta", map[string]any{"index": 0, "delta": map[string]any{"type": "text_delta", "text": before}})
+		event("content_block_stop", map[string]any{"index": 0})
+		at = 1
+	}
 	if content["type"] == "tool_use" {
 		input, _ := json.Marshal(content["input"])
-		event("content_block_start", map[string]any{"index": 0, "content_block": map[string]any{
+		event("content_block_start", map[string]any{"index": at, "content_block": map[string]any{
 			"type": "tool_use", "id": content["id"], "name": content["name"], "input": map[string]any{}}})
-		event("content_block_delta", map[string]any{"index": 0, "delta": map[string]any{
+		event("content_block_delta", map[string]any{"index": at, "delta": map[string]any{
 			"type": "input_json_delta", "partial_json": string(input)}})
 	} else {
-		event("content_block_start", map[string]any{"index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
-		event("content_block_delta", map[string]any{"index": 0, "delta": map[string]any{
+		event("content_block_start", map[string]any{"index": at, "content_block": map[string]any{"type": "text", "text": ""}})
+		event("content_block_delta", map[string]any{"index": at, "delta": map[string]any{
 			"type": "text_delta", "text": content["text"]}})
 	}
-	event("content_block_stop", map[string]any{"index": 0})
+	event("content_block_stop", map[string]any{"index": at})
 	event("message_delta", map[string]any{"delta": map[string]any{"stop_reason": stop}, "usage": usage})
 	event("message_stop", map[string]any{})
 }
@@ -162,8 +189,12 @@ func (s *Server) decide(req *request, id int) map[string]any {
 		return text("测试")
 	}
 	// 从后往前找：最近的是工具结果就复述，是用户指令就执行。
+	again := false
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		m := req.Messages[i]
+		if m.Role == "assistant" && again {
+			continue
+		}
 		if m.Role == "assistant" {
 			break
 		}
@@ -174,24 +205,40 @@ func (s *Server) decide(req *request, id int) map[string]any {
 				for _, c := range blocks(b.Content) {
 					parts = append(parts, c.Text)
 				}
+				if again {
+					continue
+				}
+				if again = strings.Contains(strings.Join(parts, " ")+string(b.Content), reminder); again {
+					continue
+				}
 				return text("工具结果: " + strings.Join(parts, " "))
 			}
 		}
 		for j := len(bs) - 1; j >= 0; j-- {
+			if say, ok := aside(bs[j].Text); ok {
+				return text(say)
+			}
 			if g := sayRe.FindStringSubmatch(bs[j].Text); g != nil {
 				return text(g[1])
 			}
 			if g := toolRe.FindStringSubmatch(bs[j].Text); g != nil {
 				var input any
 				_ = json.Unmarshal([]byte(g[2]), &input)
-				return toolUse(id, fullName(req, g[1]), input)
+				return withWord(toolUse(id, fullName(req, g[1]), input), again)
 			}
 			if g := cmdRe.FindStringSubmatch(bs[j].Text); g != nil {
-				return toolUse(id, shellName(req), map[string]any{"command": g[1], "description": "验证用命令"})
+				return withWord(toolUse(id, shellName(req), map[string]any{"command": g[1], "description": "验证用命令"}), again)
 			}
 		}
 	}
 	return text("收到")
+}
+
+func withWord(call map[string]any, again bool) map[string]any {
+	if again {
+		call["before"] = polite
+	}
+	return call
 }
 
 // fullName 支持用「*后缀」指代名字带前缀的工具（如 MCP 工具）。

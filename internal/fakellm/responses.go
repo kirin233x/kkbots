@@ -51,7 +51,7 @@ func (s *Server) responses(w http.ResponseWriter, body []byte) {
 	rid := fmt.Sprintf("resp_fake_%d", id)
 	event("response.created", map[string]any{"response": map[string]any{"id": rid}})
 	out := req.decide(id)
-	if text, ok := out["text"].(string); ok {
+	say := func(text string) {
 		mid := fmt.Sprintf("msg_fake_%d", id)
 		msg := func(t string) map[string]any {
 			content := []any{}
@@ -63,8 +63,17 @@ func (s *Server) responses(w http.ResponseWriter, body []byte) {
 		event("response.output_item.added", map[string]any{"output_index": 0, "item": msg("")})
 		event("response.output_text.delta", map[string]any{"output_index": 0, "content_index": 0, "item_id": mid, "delta": text})
 		event("response.output_item.done", map[string]any{"output_index": 0, "item": msg(text)})
+	}
+	if text, ok := out["text"].(string); ok {
+		say(text)
 	} else {
-		event("response.output_item.done", map[string]any{"output_index": 0, "item": out})
+		at := 0
+		if before, _ := out["before"].(string); before != "" {
+			say(before)
+			at = 1
+		}
+		delete(out, "before")
+		event("response.output_item.done", map[string]any{"output_index": at, "item": out})
 	}
 	event("response.completed", map[string]any{"response": map[string]any{"id": rid, "usage": map[string]any{
 		"input_tokens": 10, "output_tokens": 10, "total_tokens": 20}}})
@@ -95,6 +104,7 @@ func (r *responsesRequest) decide(id int) map[string]any {
 		return map[string]any{"type": "custom_tool_call", "id": "ctc_" + call, "call_id": call, "namespace": "functions", "name": "exec",
 			"input": "const r = await tools." + tool + "(" + string(b) + ");\ntext(r);"}
 	}
+	again := false
 	for i := len(r.Input) - 1; i >= 0; i-- {
 		it := r.Input[i]
 		switch {
@@ -107,8 +117,14 @@ func (r *responsesRequest) decide(id int) map[string]any {
 				}
 				text = strings.Join(parts, " ")
 			}
+			if again = again || strings.Contains(text, reminder); again {
+				continue
+			}
 			return map[string]any{"text": "工具结果: " + text}
 		case it.Role == "assistant" || it.Type == "function_call" || it.Type == "custom_tool_call":
+			if again {
+				continue
+			}
 			return map[string]any{"text": "收到"}
 		case it.Role != "user":
 			continue
@@ -121,6 +137,9 @@ func (r *responsesRequest) decide(id int) map[string]any {
 				}
 				return map[string]any{"type": "custom_tool_call", "id": "ctc_" + call, "call_id": call, "name": "apply_patch", "input": g[1]}
 			}
+			if say, ok := aside(bs[j].Text); ok {
+				return map[string]any{"text": say}
+			}
 			if g := sayRe.FindStringSubmatch(bs[j].Text); g != nil {
 				return map[string]any{"text": g[1]}
 			}
@@ -128,22 +147,22 @@ func (r *responsesRequest) decide(id int) map[string]any {
 				var args any
 				_ = json.Unmarshal([]byte(g[2]), &args)
 				if r.code {
-					return script(g[1], args)
+					return withWord(script(g[1], args), again)
 				}
-				return function(g[1], args)
+				return withWord(function(g[1], args), again)
 			}
 			if g := cmdRe.FindStringSubmatch(bs[j].Text); g != nil {
 				if r.code {
-					return script("exec_command", map[string]any{"cmd": g[1], "yield_time_ms": 30000})
+					return withWord(script("exec_command", map[string]any{"cmd": g[1], "yield_time_ms": 30000}), again)
 				}
 				name, _ := r.tool("exec_command", "shell_command", "shell")
 				switch name {
 				case "exec_command":
-					return function(name, map[string]any{"cmd": g[1], "yield_time_ms": 30000})
+					return withWord(function(name, map[string]any{"cmd": g[1], "yield_time_ms": 30000}), again)
 				case "shell":
-					return function(name, map[string]any{"command": []string{"bash", "-lc", g[1]}})
+					return withWord(function(name, map[string]any{"command": []string{"bash", "-lc", g[1]}}), again)
 				}
-				return function(name, map[string]any{"command": g[1]})
+				return withWord(function(name, map[string]any{"command": g[1]}), again)
 			}
 		}
 	}

@@ -105,6 +105,18 @@ func (d *Backend) say(ctx context.Context, obs backend.Observer, text string) (b
 	return backend.Result{Text: text, Tokens: backend.Tokens{In: 18200, Cached: 15100, Out: int64(len(r))}}, nil
 }
 
+// hi 用户在等的时候先回一句，再动手。
+func (d *Backend) hi(ctx context.Context, req backend.Request, obs backend.Observer, text string) error {
+	if !strings.Contains(req.Prompt, "等你回应") {
+		return nil
+	}
+	if _, err := d.say(ctx, obs, text); err != nil {
+		return err
+	}
+	obs.Reset()
+	return nil
+}
+
 func pause(ctx context.Context, t time.Duration) error {
 	select {
 	case <-ctx.Done():
@@ -135,6 +147,13 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	}
 	act := func(c policy.Call) (bool, error) {
 		v := obs.Check(c)
+		if v.Action == policy.Deny && strings.Contains(v.Reason, "等你回应") { // 忘了先开口
+			if _, err := d.say(ctx, obs, "好，我来处理。"); err != nil {
+				return false, err
+			}
+			obs.Reset()
+			v = obs.Check(c)
+		}
 		switch v.Action {
 		case policy.Allow:
 			return true, nil
@@ -149,6 +168,18 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return none, err
 	}
 	switch {
+	case strings.Contains(req.Prompt, "你手上的活"):
+		_, asked, _ := strings.Cut(req.Prompt, "还没人回")
+		if err := pause(ctx, 12*d.Delay); err != nil {
+			return none, err
+		}
+		switch {
+		case strings.Contains(asked, "别做了"):
+			return d.say(ctx, obs, "[停]\n好，停下了。做到一半的先放着。")
+		case strings.ContainsAny(asked, "？?") || strings.Contains(asked, "哪了"):
+			return d.say(ctx, obs, "[答]\n代码翻完了，现在在跑测试，跑完就收尾。")
+		}
+		return d.say(ctx, obs, "[转]\n行，这条我加进去，和手上的一起做。")
 	case req.Trigger == "看一圈":
 		time.Sleep(600 * time.Millisecond)
 		if strings.Contains(req.Prompt, "- 改登录：限制失败次数") {
@@ -177,6 +208,9 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	case has("排版"):
 		return d.say(ctx, obs, sample)
 	case has("分工", "一起做"):
+		if err := d.hi(ctx, req, obs, "好，这事能拆开，我分给两个人一起做。"); err != nil {
+			return none, err
+		}
 		for _, t := range []struct{ who, title string }{{"开发", "实现登录页的表单校验"}, {"助理", "整理校验规则的说明文档"}} {
 			obs.Check(policy.Call{Tool: "Bash", Command: `"$KKBOTS_BIN" tool create_task`})
 			if err := tool(req, "create_task", map[string]string{"title": t.title, "assignee": t.who}); err != nil {
@@ -268,21 +302,29 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		}
 		return d.say(ctx, obs, "已经执行：`"+c.Command+"`（演示，没有真的跑）")
 	case has("慢"):
+		if err := d.hi(ctx, req, obs, "好，我先翻一下校验那块代码，再跑一遍测试。"); err != nil {
+			return none, err
+		}
 		for _, s := range []string{"grep -rn validate src/", "npm test", "cat src/login.ts"} {
 			obs.Check(policy.Call{Tool: "Bash", Command: s})
 			if err := pause(ctx, 100*d.Delay); err != nil {
 				return none, err
 			}
+			// 做的过程中用户补充的话，在两步之间看到，先回一句。
+			for n := len(req.Followups); n > 0; n-- {
+				f := <-req.Followups
+				f.Accept()
+				_, text, _ := strings.Cut(f.Text, "：")
+				if strings.Contains(f.Text, "不用再回应") {
+					_, text, _ = strings.Cut(f.Text, "不重做）：")
+				}
+				if _, err := d.say(ctx, obs, "「"+strings.TrimSpace(text)+"」也处理好了。"); err != nil {
+					return none, err
+				}
+				obs.Reset()
+			}
 		}
-		// 做的过程中用户补充的话，在这一轮里一起回应。
-		more := ""
-		for n := len(req.Followups); n > 0; n-- {
-			f := <-req.Followups
-			_, text, _ := strings.Cut(f.Text, "：")
-			more += "补充也照做了：" + text
-			f.Accept()
-		}
-		return d.say(ctx, obs, "这件慢活做完了。"+more)
+		return d.say(ctx, obs, "这件慢活做完了。")
 	case has("整理", "文档"):
 		obs.Check(policy.Call{Tool: "Read", Path: filepath.Join(req.Workdir, "README.md")})
 		if err := pause(ctx, 40*d.Delay); err != nil {
@@ -290,6 +332,9 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		}
 		return d.say(ctx, obs, "整理好了：\n\n| 字段 | 规则 |\n| --- | --- |\n| 邮箱 | 必须带 @ |\n| 密码 | 至少 8 位 |")
 	case has("改", "实现", "写"):
+		if err := d.hi(ctx, req, obs, "行，我直接改，改完给你看差异。"); err != nil {
+			return none, err
+		}
 		path := filepath.Join(req.Workdir, "demo-"+name+".md")
 		ok, err := act(policy.Call{Tool: "Write", Path: path})
 		if err != nil {

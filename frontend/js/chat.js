@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
-import { store, set, act, bot, chat, name, loadEarlier, select } from './store.js'
+import { store, set, act, bot, chat, name, jump, loadEarlier, select } from './store.js'
 import { Icon, time, CopyButton } from './ui.js'
 import { Markdown, mentions } from './markdown.js'
 import { Card } from './cards.js'
@@ -10,7 +10,7 @@ import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { brainText, useCatalog } from './brain.js'
 import { Files, addFiles } from './files.js'
 import { QuotaTag } from './accounts.js'
-import { StateTag, dispatchOf, moodText, plain, taskState } from './status.js'
+import { StateTag, dispatchOf, plain, taskState } from './status.js'
 
 function Header({ c }) {
   const open = store.state.tasks.filter(t => t.chatId === c.id && !['done', 'dropped'].includes(taskState(t).key)).length
@@ -99,10 +99,10 @@ export function mend(s) {
 class Turn extends Component {
   shouldComponentUpdate(next) {
     const p = this.props
-    // 卡片和进行中的会读别的状态，照常刷新。
-    return !!next.run || !!p.run || !!next.m?.card || next.m !== p.m || next.head !== p.head || next.look !== p.look
+    // 卡片和正在写的会读别的状态，照常刷新。
+    return next.m.live || !!next.m.card || next.m !== p.m || next.head !== p.head || next.look !== p.look || next.last !== p.last || next.quote !== p.quote
   }
-  render(props) { return props.m?.kind === 'notice' ? html`<${Notice} ...${props}/>` : props.m?.sender === 'user' ? html`<${Mine} ...${props}/>` : html`<${Theirs} ...${props}/>` }
+  render(props) { return props.m.kind === 'notice' ? html`<${Notice} ...${props}/>` : props.m.sender === 'user' ? html`<${Mine} ...${props}/>` : html`<${Theirs} ...${props}/>` }
 }
 
 const Notice = ({ m, isNew }) => html`<div class=${'notice' + (isNew ? ' new' : '')} id=${m.id}>${m.text}</div>`
@@ -169,35 +169,53 @@ function LogButton({ runId, live = false }) {
     onClick=${() => set({ modal: { type: 'log', runId, live } })}><${Icon} name="steps" size=${16}/></button>`
 }
 
-function Theirs({ m, run, head, names, isNew, near }) {
-  const id = run ? run.botId : m.sender
-  const s = run && store.streams[run.id]
-  const text = run ? (s?.text && !'[静默]'.startsWith(s.text.trim()) ? s.text : '') : m.text
-  const task = run?.taskId && store.state.tasks.find(t => t.id === run.taskId)
-  const asking = m?.card?.status === 'pending' && m.kind === 'permission'
-  const mood = run ? moodOf(id, run.chatId) : asking ? 'wait' : 'idle'
-  const blocked = mood === 'wait'
-  const activity = blocked ? '等你点头' : (store.display.process && plain(s?.activity || run?.activity)) || (text ? '' : '已收到，正在处理…')
-  // 授权卡片已经在上面说清楚了。
-  if (blocked && run && !head && !text) return null
-  return html`<div class=${'turn theirs' + (head ? ' head' : '') + (isNew ? ' new' : '') + (run ? ' live' : '')} id=${m?.id} aria-busy=${!!run}>
-    <div class="face">${head && html`<${Avatar} id=${id} size=${28} mood=${mood} live=${!!run || asking}/>`}</div>
+// Quote 是晚到的回答上面那行原话，点了跳过去。
+const Quote = ({ m }) => html`<button class="quote" title=${m.text} aria-label=${`回复：${m.text}。跳到这条`} onClick=${() => jump(m)}><span>${m.text || m.files?.[0]?.name}</span></button>`
+
+// last 是这一轮最后一段话，复制和看过程的按钮只放在它下面。
+function Theirs({ m, head, names, isNew, near, last, quote }) {
+  const s = m.live && store.streams[m.runId]
+  const text = s?.msgId === m.id ? s.text : m.text
+  const asking = m.card?.status === 'pending' && m.kind === 'permission'
+  return html`<div class=${'turn theirs' + (head ? ' head' : '') + (isNew ? ' new' : '') + (m.live ? ' live' : '')} id=${m.id} aria-busy=${!!m.live}>
+    <div class="face">${head && html`<${Avatar} id=${m.sender} size=${28} mood=${asking ? 'wait' : m.live ? moodOf(m.sender, m.chatId) : 'idle'} live=${!!m.live || asking}/>`}</div>
     <div class="say">
-      ${head && html`<div class="who"><b>${name(id)}</b>${run ? html`<span class="sr">${moodText[mood]}</span>` : store.display.time && html`<time>${time(m.created)}</time>`}</div>`}
-      ${m?.card ? html`<${Card} m=${m} inChat=${true} near=${near}/>` : html`<${Stream} text=${text} live=${!!run} names=${names} fromStart=${isNew}/>`}
-      ${m?.files && html`<${Files} list=${m.files}/>`}
-      ${run && activity && html`<div class=${'doing' + (blocked ? ' blocked' : '')}><${Roll} text=${activity}/></div>`}
-      ${run ? html`<div class="turn-tools">
-          ${text && html`<${CopyButton} text=${text} label="复制当前回复"/>`}
-          <${LogButton} runId=${run.id} live=${true}/>
-          ${task && html`<button onClick=${() => act('stopTask', { id: task.id })}>停下</button>`}
-        </div>`
-        : !m.card && html`<div class="turn-tools"><${CopyButton} text=${m.text} label="复制回复"/>
-          ${m.runId && html`<${LogButton} runId=${m.runId}/>`}
-          ${!head && store.display.time && html`<span>${time(m.created)}</span>`}</div>`}
+      ${head && html`<div class="who"><b>${name(m.sender)}</b>${store.display.time && html`<time>${time(m.created)}</time>`}</div>`}
+      ${quote && html`<${Quote} m=${quote}/>`}
+      ${m.card ? html`<${Card} m=${m} inChat=${true} near=${near}/>` : html`<${Stream} text=${text} live=${!!m.live} names=${names} fromStart=${isNew}/>`}
+      ${m.files && html`<${Files} list=${m.files}/>`}
+      ${last && !m.card && html`<div class="turn-tools"><${CopyButton} text=${m.text} label="复制回复"/>
+        ${m.runId && html`<${LogButton} runId=${m.runId}/>`}</div>`}
     </div>
   </div>`
 }
+
+// Busy 是聊天最下面那一行：谁在忙、在做什么。还没开口的只在这里，不占聊天的位置。
+function Busy({ c, runs }) {
+  const by = new Map()
+  for (const r of runs) by.set(r.botId, [...by.get(r.botId) || [], r])
+  const list = [...by].map(([id, mine]) => {
+    // 抽空回话的时候先显示在看消息，回完了再显示手上的活。
+    const side = mine.find(r => r.kind === 'aside')
+    const run = side || mine.find(r => r.status === 'running') || mine[0]
+    const s = store.streams[run.id]
+    const more = !side && run.status === 'running' && !run.taskId && mine.some(r => r !== run && !r.taskId)
+    if (s?.msgId && !s.activity && !more) return null // 正在聊天里说话，看得见
+    const mood = moodOf(id, c.id)
+    const now = store.display.process && plain(s?.activity || run.activity)
+    const task = run.taskId && store.state.tasks.find(t => t.id === run.taskId)
+    const text = mood === 'wait' ? '等你点头'
+      : side ? '在看你的消息' : run.status !== 'running' ? '排队中'
+      : more ? '新消息收到了，做完这一步就看'
+      : now || (run.greet && !spoke(c.id, run.id) ? '在看你的消息' : '在想')
+    return { id, run, task, mood: run.status === 'running' ? mood : 'sleep', text }
+  }).filter(Boolean)
+  return html`<${Presence}>${list.length > 0 && html`<div class="busy-row">${list.map(x => html`<button key=${x.id} class=${'busy-one' + (x.mood === 'wait' ? ' blocked' : '')} title=${x.task ? `#${x.task.num} ${x.task.title}` : '看它在做什么'} aria-label=${`${name(x.id)}：${x.text}`}
+      onClick=${() => x.task ? set({ panel: 'tasks', task: x.task.id }) : set({ modal: { type: 'log', runId: x.run.id, live: true } })}>
+      <${Avatar} id=${x.id} size=${28} mood=${x.mood} live=${true}/><b>${name(x.id)}</b><span class="doing"><${Roll} text=${x.text}/></span></button>`)}</div>`}</${Presence}>`
+}
+
+const spoke = (chatId, runId) => store.messages[chatId]?.some(m => m.runId === runId)
 
 // crew 说清谁协调、谁干活。
 function crew(c) {
@@ -252,13 +270,13 @@ function Messages({ c }) {
   const [below, setBelow] = useState(false)
   const runs = store.state.runs.filter(r => r.chatId === c.id)
   const running = runs.filter(r => r.status === 'running')
-  const queued = runs.filter(r => r.status === 'queued')
+  const waiting = runs.filter(r => r.status === 'queued')
   const names = [...c.members.map(name), '所有人']
   // 成员改名、换样子时消息要跟着重画。
   const look = store.state.bots.map(b => [b.id, b.name, b.color, b.avatar].join()).join() + names.join() + JSON.stringify(store.display)
 
   // 打开会话时已经有的消息不播进场。
-  if (!known.current && list) known.current = new Set([...list.map(m => m.id), ...running.map(r => r.id), ...list.map(m => m.runId)])
+  if (!known.current && list) known.current = new Set(list.map(m => m.id))
 
   // 跟着新内容平滑往下，用户自己往上翻就松开。
   const chase = useRef(0)
@@ -346,7 +364,10 @@ function Messages({ c }) {
   let prev = null
   const rows = []
   const heads = (sender, taskId, created, runId) => !(prev?.sender === sender && prev.runId && prev.runId === runId) && (!prev || prev.sender !== sender || prev.kind === 'notice' || (prev.taskId || '') !== (taskId || '') && !prev.card || new Date(created) - new Date(prev.created) > 5 * 60e3)
-  const spoken = new Set()
+  // 每一轮最后一段话在哪；还在忙的先不算。
+  const ends = new Map()
+  for (const m of list || []) if (m.kind === 'text' && m.runId && !running.some(r => r.id === m.runId)) ends.set(m.runId, m.id)
+  let asked = null // 往上最近的那条用户消息
   const since = new Map() // 任务 → 它的分工单后面又有了几条
   let sheet = null
   const fresh = id => known.current && !known.current.has(id)
@@ -365,23 +386,16 @@ function Messages({ c }) {
       continue
     }
     sheet = null
-    // 正在写的那一行写完后沿用同一个 key。
-    const key = m.kind === 'text' && m.runId && !spoken.has(m.runId) ? 'r:' + m.runId : m.id
-    if (key !== m.id) spoken.add(m.runId)
-    rows.push(html`<${Turn} key=${key} m=${m} near=${!!m.card && prev?.runId === m.runId && prev?.kind === 'text'} head=${heads(m.sender, m.taskId, m.created, m.runId)} names=${names} look=${look} isNew=${fresh(m.id)}/>`)
+    // 回的不是眼前这条，就带上原话。同一轮接着说的不重复带。
+    const quote = m.replyTo && asked && m.replyTo !== asked.id && !(prev?.runId === m.runId && prev.replyTo === m.replyTo) ? list.find(x => x.id === m.replyTo) : undefined
+    if (m.sender === 'user') asked = m
+    rows.push(html`<${Turn} key=${m.id} m=${m} near=${!!m.card && prev?.runId === m.runId && prev?.kind === 'text'} head=${!!quote || heads(m.sender, m.taskId, m.created, m.runId)} names=${names} look=${look} isNew=${fresh(m.id)} last=${!m.live && (!m.runId || ends.get(m.runId) === m.id)} quote=${quote}/>`)
     prev = m
   }
   rows.forEach((r, i) => r.sheet?.items.forEach(x => x.task && since.set(x.task.id, rows.length - 1 - i)))
   // 分工单还在眼前时，由它显示进展，不再另起一行。
   const covered = r => r.taskId && since.get(r.taskId) <= 3
-  for (const r of running) {
-    if (spoken.has(r.id)) continue
-    const s = store.streams[r.id]?.text?.trim()
-    if (covered(r) && (!s || '[静默]'.startsWith(s))) continue
-    rows.push(html`<${Turn} key=${'r:' + r.id} run=${r} head=${heads(r.botId, r.taskId, Date.now())} names=${names} look=${look} isNew=${fresh(r.id)}/>`)
-    prev = { sender: r.botId, taskId: r.taskId, created: Date.now() }
-  }
-  const waiting = queued.filter(r => !covered(r))
+  const busy = [...running, ...waiting].filter(r => !covered(r))
 
   return html`<div class="scroller">
     <div class="messages" ref=${box} onMouseDown=${e => {
@@ -391,8 +405,7 @@ function Messages({ c }) {
       <div class="column" ref=${column} role="log" aria-label="消息">
         ${store.more[c.id] && html`<button class="earlier" onClick=${earlier}>更早的消息</button>`}
         ${rows.map(r => r.sheet ? html`<${Dispatch} key=${r.key} items=${r.sheet.items} head=${r.head} isNew=${r.isNew} chatId=${c.id}/>` : r)}
-        <${Presence}>${waiting.length > 0 && html`<div class="queue">${waiting.map(r => html`<${Avatar} key=${r.id} id=${r.botId} size=${20} mood="sleep"/>`)}
-          <span>${[...new Set(waiting.map(r => name(r.botId)))].join('、')}${waiting.some(r => !r.taskId) ? ' · 已收到，等待对话轮次' : ' · 等待任务开始'}</span></div>`}</${Presence}>
+        <${Busy} c=${c} runs=${busy}/>
       </div>
     </div>
     <${Presence}>${below && html`<button class="to-bottom" aria-label="回到最新" title="回到最新" onClick=${() => { stick.current = true; follow() }}><${Icon} name="down" size=${16}/></button>`}</${Presence}>

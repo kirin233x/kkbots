@@ -22,6 +22,7 @@ var (
 	errStopped  = errors.New("用户停止")
 	errShutdown = errors.New("应用退出")
 	errTimeout  = errors.New("任务超时")
+	errAside    = errors.New("回话超时")
 )
 
 // quiet 是 bot 表示「没什么要说」的记号。
@@ -48,6 +49,17 @@ type active struct {
 	woke    map[string]bool // 本次已经派了活的 bot
 	asked   bool            // 本次问过用户问题
 
+	msg     *model.Message // 正在写的那条，位置从第一个字起就定了
+	said    []saying       // 已经发出去的每一段
+	replyTo string         // 现在回的是用户的哪条消息
+	greet   bool           // 还没跟用户打招呼，不让动手
+	hello   bool           // 第一段话是回用户的，后台任务的也要马上发出去
+	nudged  bool           // 已经提醒过一次
+	took    []int64        // 中途带给它的追问
+	held    []string       // 后台任务做的过程中说的，做完一起发
+	aside   bool           // 抽空回话的小窗口
+	told    []*told        // 中途转给这个任务的话
+
 	snap     sync.Mutex     // 留底时别的动手请求等着
 	before   []model.Change // 第一次动手前的样子
 	changes  []model.Change // 这一轮改了什么
@@ -59,6 +71,17 @@ type active struct {
 
 func (a *active) stream() Stream {
 	return Stream{RunID: a.runID, ChatID: a.chatID, BotID: a.botID, TaskID: a.taskID, Text: a.visible(a.text.String()), Activity: a.doing}
+}
+
+func (a *active) liveStream() Stream {
+	s := a.stream()
+	if a.taskID == "" {
+		s.Text = ""
+	}
+	if a.msg != nil {
+		s.MsgID, s.Text = a.msg.ID, a.now()
+	}
+	return s
 }
 
 // tick 每 100 毫秒合并推送一次流式输出，并累计任务用时。
@@ -78,12 +101,16 @@ func (c *Core) tick() {
 			return
 		case <-t.C:
 		}
+		c.openSayings(n%10 == 0)
+		if n%10 == 0 {
+			c.overdue()
+		}
 		c.mu.Lock()
 		limit := time.Duration(c.settings.TimeoutMinutes) * c.opt.Minute
 		for _, a := range c.active {
 			if a.dirty {
 				a.dirty = false
-				s := a.stream()
+				s := a.liveStream()
 				c.emit(Event{Type: "stream", Stream: &s})
 			}
 			if a.taskID != "" && a.waiting == 0 {
@@ -109,10 +136,14 @@ func (c *Core) root(b *batch, id, chat string) *model.Root {
 
 // enqueue 记一次叫醒。同一个 bot 在同一会话里还没开工的聊天叫醒会合并。
 func (c *Core) enqueue(b *batch, r *model.Run) *model.Run {
-	if r.Kind != model.TaskRun && r.Status != model.Held {
+	if r.Kind != model.TaskRun && r.Kind != model.AsideRun && r.Status != model.Held {
 		for _, q := range c.runs {
-			if q.Status == model.Queued && q.Kind != model.TaskRun && q.BotID == r.BotID && q.ChatID == r.ChatID {
+			if q.Status == model.Queued && q.Kind != model.TaskRun && q.Kind != model.AsideRun && q.BotID == r.BotID && q.ChatID == r.ChatID {
 				q.RootID, q.Trigger, q.Note = r.RootID, r.Trigger, join(q.Note, r.Note)
+				q.Asks = nil
+				if len(r.Asks) > 0 {
+					q.Asks = r.Asks
+				}
 				if r.Kind == model.ReportRun {
 					q.Kind = r.Kind
 				}
@@ -162,6 +193,9 @@ func (c *Core) wake(b *batch, by string, r *model.Run) {
 }
 
 func (c *Core) sessionKey(r *model.Run) string {
+	if r.Kind == model.AsideRun {
+		return "aside:" + r.ChatID + ":" + r.BotID // 不存，只用来排队
+	}
 	if t := c.tasks[r.TaskID]; t != nil {
 		return t.Session
 	}
@@ -247,13 +281,27 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	for _, id := range r.Following {
 		a.woke[id] = true
 	}
+	if r.Trigger != "" && r.Trigger == r.RootID { // 用户直接叫的
+		a.replyTo = r.Trigger
+		r.Greet = r.Greet || r.Kind == model.ChatRun && len(r.Asks) == 0
+	}
+	r.Greet = r.Greet && r.Attempt == 0
+	a.hello = r.Greet
+	if be := c.opt.Backends[bot.Backend]; be != nil && !be.Info().Curt {
+		a.greet = r.Greet
+	}
 	c.active[r.ID] = a
 
+	if a.aside = r.Kind == model.AsideRun; a.aside {
+		time.AfterFunc(asideLimit, func() { cancel(errAside) })
+	}
 	key := c.sessionKey(r)
 	s := c.sessions[key]
 	if s == nil {
 		s = &session{Key: key}
-		c.sessions[key] = s
+		if !a.aside {
+			c.sessions[key] = s
+		}
 	}
 	// 换了后端或工作目录，原来的会话接不上了。
 	place := bot.Workdir
@@ -263,9 +311,12 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	}
 	if s.Backend != bot.Backend || s.Workdir != place {
 		s.Backend, s.Workdir, s.ID, s.Cursor = bot.Backend, place, "", s.Floor
-		b.put("session", key, s)
+		s.Took = nil
+		if !a.aside {
+			b.put("session", key, s)
+		}
 	}
-	sessionID, cursor := s.ID, s.Cursor
+	sessionID, cursor, took := s.ID, s.Cursor, slices.Clone(s.Took)
 	be := c.opt.Backends[bot.Backend]
 	run := *r
 	botCopy, chatCopy := *bot, *chat
@@ -298,8 +349,15 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 				}
 				botCopy.Workdir, req.Workdir = dir, dir
 			}
+			if a.aside {
+				res, err := c.runAside(ctx, a, run, botCopy, chatCopy, be, req)
+				cause := context.Cause(ctx)
+				cancel(nil)
+				c.finish(a, res, err, cause)
+				return
+			}
 			// 构造上下文要读数据库，放在锁外的协程里做。
-			prompt, trigger, seq, err := c.buildPrompt(run, botCopy, chatCopy, cursor, sessionID == "")
+			prompt, trigger, seq, err := c.buildPrompt(run, botCopy, chatCopy, cursor, took, sessionID == "")
 			if err == nil {
 				err = c.ensureDirs(botCopy)
 			}
@@ -376,16 +434,18 @@ func (o *observer) Delta(text string) {
 }
 
 func (o *observer) Reset() {
-	o.c.mu.Lock()
-	defer o.c.mu.Unlock()
-	if part := strings.TrimSpace(o.a.text.String()); part != "" && part != quiet {
-		o.a.parts = append(o.a.parts, part)
-	}
-	o.a.text.Reset()
-	if o.a.doing == "" {
-		o.a.doing = "正在处理…"
-	}
-	o.a.dirty = true
+	_ = o.c.do(func(b *batch) error {
+		o.c.endSaying(b, o.a, "", false)
+		o.a.text.Reset()
+		if o.a.nudged {
+			o.a.greet = false // 提醒过了，不再拦第二次
+		}
+		if o.a.doing == "" {
+			o.a.doing = "在想"
+		}
+		o.a.dirty = true
+		return nil
+	})
 }
 
 func (o *observer) Log(line string) { o.c.log(o.a.runID, line) }
@@ -404,6 +464,13 @@ func (o *observer) short(line string) string {
 }
 
 func (o *observer) Check(call policy.Call) policy.Verdict {
+	if o.a.aside {
+		return o.glance(call)
+	}
+	if why := o.c.manners(o.a, call); why != "" {
+		o.c.log(o.a.runID, policy.Describe(call)+"（先让它回用户一句）")
+		return policy.Verdict{Action: policy.Deny, Reason: why}
+	}
 	v := policy.Check(call, o.env())
 	line := policy.Describe(call)
 	if v.Action == policy.Deny {
@@ -516,9 +583,16 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 				c.closeCard(b, card.ID, model.CardExpired, "")
 			}
 		}
+		if err != nil && !a.aside {
+			c.endSaying(b, a, "", false) // 说到一半停了，说过的留着
+		}
 		r.Ended, r.Activity = time.Now(), ""
 		b.put("run", r.ID, r)
 		c.spend(b, r.BotID, res.Tokens)
+		if a.aside {
+			c.finishAside(b, a, r, res, err, cause)
+			return nil
+		}
 		t := c.tasks[r.TaskID]
 		if len(a.changes) > 0 {
 			r.Changed = true
@@ -562,6 +636,7 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 			c.fail(b, r, t, err)
 		default:
 			c.succeed(b, a, r, t, res)
+			c.unheard(b, a, t)
 		}
 		if boss := r.Watcher; boss != "" && cause == nil && c.bots[boss] != nil && c.chats[r.ChatID] != nil && c.chats[r.ChatID].Leader == boss && (t == nil || t.Creator != boss) {
 			note := c.botName(r.BotID) + " 这轮已有回复。请根据最新群消息简短汇报进展，未验收的不要说完成，不要重复派活。"
@@ -594,6 +669,7 @@ func (c *Core) succeed(b *batch, a *active, r *model.Run, t *model.Task, res bac
 	r.Status = model.Finished
 	if s := c.sessions[c.sessionKey(r)]; s != nil {
 		s.Cursor = max(s.Cursor, a.seq)
+		s.Took = slices.DeleteFunc(append(s.Took, a.took...), func(q int64) bool { return q <= s.Cursor })
 		b.put("session", s.Key, s)
 	}
 	text := strings.TrimSpace(res.Text)
@@ -604,19 +680,17 @@ func (c *Core) succeed(b *batch, a *active, r *model.Run, t *model.Task, res bac
 	root := c.root(b, r.RootID, r.ChatID)
 
 	// 用户看到的是整条回复，点名和结果都以它为准，不能只看最后一段。
-	full := a.visible(text)
+	c.endSaying(b, a, text, true)
 	if text == "" {
-		text = full
+		text = a.visible("")
 	}
-	if full != "" {
-		m := c.message(r.ChatID, r.BotID, model.Text, full)
-		m.RunID, m.RootID, m.TaskID = r.ID, r.RootID, r.TaskID
-		b.add = append(b.add, m)
-		// 回复里点名别人，就把对方叫起来。@所有人 不触发任何人。
-		if chat.Kind == model.Group && !root.Stopped {
-			for _, id := range mention.Parse(full, c.members(chat)).IDs {
+	// 回复里点名别人，就把对方叫起来。@所有人 不触发任何人。
+	if chat.Kind == model.Group && !root.Stopped {
+		for _, x := range a.said {
+			for _, id := range mention.Parse(x.text, c.members(chat)).IDs {
 				if id != r.BotID && !a.woke[id] {
-					c.wake(b, r.BotID, &model.Run{BotID: id, ChatID: r.ChatID, RootID: r.RootID, Trigger: m.ID, Kind: model.ChatRun})
+					a.woke[id] = true
+					c.wake(b, r.BotID, &model.Run{BotID: id, ChatID: r.ChatID, RootID: r.RootID, Trigger: x.id, Kind: model.ChatRun})
 				}
 			}
 		}

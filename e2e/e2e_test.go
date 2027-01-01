@@ -823,27 +823,50 @@ func TestIndependentCopy(t *testing.T) {
 
 // 用临时工作区里的标记文件同步，确保补充消息到达时工具还在运行。
 func TestMidTurnFollowup(t *testing.T) {
-	if os.Getenv("KKBOTS_E2E") == "dsh" {
-		t.Skip("需要支持插入的后端")
-	}
-	a, fake, _ := setup(t)
+	a, fake, which := setup(t)
 	chat := a.dm("开发")
 	send := func(s string) { a.must("send", map[string]any{"chatId": chat, "text": s}, nil) }
-	send(cmd("touch followup-ready; sleep 3; echo done"))
-	a.wait("开始工具调用", func() bool { _, err := os.Stat(filepath.Join(a.work, "followup-ready")); return err == nil })
-	mark := fake.Mark()
-	send("补充内容 marker-527")
-	a.idle()
-	if !strings.Contains(fake.Since(mark), "marker-527") {
-		t.Fatal("补充没有送到模型")
-	}
-	var replies int
-	for _, m := range a.messages(chat) {
-		if m.Sender != "user" && m.Kind == "text" {
-			replies++
+	script := func() string {
+		var out []string
+		for _, m := range a.messages(chat) {
+			if m.Kind == "text" {
+				who := "它"
+				if m.Sender == "user" {
+					who = "我"
+				}
+				out = append(out, who+"："+m.Text)
+			}
 		}
+		return strings.Join(out, "\n")
 	}
-	if replies != 1 {
-		t.Fatalf("期望只回复一次，实际 %d", replies)
+	long := "7"
+	if which == "dsh" {
+		long = "16"
+	}
+	send(cmd("touch followup-ready; sleep " + long + "; echo done"))
+	a.wait("开始工具调用", func() bool { _, err := os.Stat(filepath.Join(a.work, "followup-ready")); return err == nil })
+	if which != "dsh" && !strings.Contains(script(), "它：好，我来做") { // dsh 带不了提醒的话
+		t.Fatal("没说话就动手了\n" + script())
+	}
+	if which == "dsh" {
+		time.Sleep(7 * time.Second) // 没开口的要过一会儿才算忙
+	}
+	// 命令还在跑，问一句马上有人回。
+	send("到哪了 <ASIDE>[答]\n正在跑命令</ASIDE>")
+	a.wait("马上回", func() bool { return strings.HasSuffix(script(), "它：正在跑命令") })
+	busy := false
+	for _, r := range a.state().State.Runs {
+		busy = busy || r.Status == "running"
+	}
+	if !busy {
+		t.Fatal("手上的活被打断了")
+	}
+	// 新要求：先回一句，再带给正在做的那一轮。
+	mark := fake.Mark()
+	send("补充内容 marker-527 <ASIDE>[转]\n行，一起做</ASIDE>")
+	a.wait("先回一句", func() bool { return strings.Contains(script(), "它：行，一起做") })
+	a.idle()
+	if got := fake.Since(mark); !strings.Contains(got, "不用再回应") && !strings.Contains(got, "已经先回过用户") {
+		t.Fatal("补充没有送到正在做的那一轮")
 	}
 }

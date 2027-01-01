@@ -47,19 +47,21 @@ func env(list []string, key string) string {
 }
 
 type harness struct {
-	t    *testing.T
-	c    *Core
-	f    *fake
-	dir  string
-	work string
-	now  func() time.Time
-	be   backend.Backend // 换掉默认的假后端
-	env  []string
+	t      *testing.T
+	c      *Core
+	f      *fake
+	dir    string
+	work   string
+	now    func() time.Time
+	be     backend.Backend // 换掉默认的假后端
+	env    []string
+	chatty bool // 忙的时候由测试自己回话
+	polite bool // 要求先开口再动手
 }
 
 type runner struct{ h *harness }
 
-func (runner) Info() backend.Info { return backend.Info{Name: "假后端"} }
+func (r runner) Info() backend.Info { return backend.Info{Name: "假后端", Curt: !r.h.polite} }
 
 func (runner) Locate(string) (string, error) { return "fake", nil }
 
@@ -71,6 +73,9 @@ func (r runner) Catalog(_ context.Context, req backend.Request) (backend.Catalog
 }
 
 func (r runner) Run(ctx context.Context, req backend.Request, obs backend.Observer) (backend.Result, error) {
+	if strings.Contains(req.Prompt, "你手上的活") && !r.h.chatty {
+		return backend.Result{Text: "[转]"}, nil // 不关心抽空回话的测试
+	}
 	token := env(req.Env, "KKBOTS_TICKET")
 	c := call{bot: nameRe.FindStringSubmatch(req.SystemPrompt)[1], req: req, obs: obs, ctx: ctx,
 		tool: func(name string, args any) (string, error) {

@@ -5,6 +5,7 @@ package core
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kirin233x/kkbots/internal/model"
@@ -91,6 +92,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 
 - create_task {"title": "…", "detail": "做什么、做到什么算完", "assignee": "成员名字，省略表示自己"}
 - update_task {"num": 3, "status": "waiting | review | doing", "note": "进展或卡在哪"}
+- tell_task {"num": 3, "text": "…"} 任务正在后台做的时候，把用户的新要求转给它；stop_task {"num": 3} 用户叫停时停掉它
 - list_tasks {}
 - ask_user {"question": "…", "options": ["可选项1", "可选项2"]}
 - remember {"text": "…"} 记到只属于你的记忆；forget {"text": "原文或其中一段"}
@@ -117,7 +119,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 }
 
 // buildPrompt 组出这次叫醒的内容。返回内容、触发它的那句话、带到的最后一条消息序号。
-func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor int64, fresh bool) (string, string, int64, error) {
+func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor int64, took []int64, fresh bool) (string, string, int64, error) {
 	msgs, err := c.st.After(r.ChatID, cursor, 200)
 	if err != nil {
 		return "", "", 0, err
@@ -158,8 +160,11 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 			continue
 		}
 		// 自己说过的话，老会话里已经有了。
-		if m.Sender == bot.ID && !fresh {
+		if !fresh && (m.Sender == bot.ID && !m.Aside || slices.Contains(took, m.Seq)) {
 			continue
+		}
+		if m.Sender == bot.ID && m.Aside {
+			text = "（你忙的时候已经回过）" + text
 		}
 		lines = append(lines, fmt.Sprintf("[%s] %s", c.botName(m.Sender), text))
 		keep = append(keep, m.ID == r.Trigger)
@@ -202,6 +207,15 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 	}
 	if r.Note != "" {
 		fmt.Fprintf(&b, "\n\n%s", r.Note)
+	}
+	if r.Kind == model.ChatRun && len(r.Asks) > 0 {
+		b.WriteString("\n\n最后那条你已经先回过用户一句了，不用再打招呼，直接照他说的做，做完说结果。")
+	}
+	if mine := c.working(bot.ID, chat.ID, true); task == nil && mine != "" {
+		fmt.Fprintf(&b, "\n\n你自己正在后台做的（用户问进展就照这个说，不要编）：\n%s\n用户对它有新要求时用 tell_task 转过去，叫停用 stop_task。", mine)
+	}
+	if r.Greet {
+		b.WriteString("\n\n用户正看着聊天等你回应。能直接答的就直接答；要查、要改、要派活的，第一步先写一句话再用工具：听懂了什么、打算怎么做（一句就够，像同事说话，不要每次都用同一句，也不要写「收到」两个字了事）。")
 	}
 	now := c.now()
 	fmt.Fprintf(&b, "\n\n（现在是 %s 周%s）", now.Format("2006-01-02 15:04"), weekdays[now.Weekday()])

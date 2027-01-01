@@ -52,6 +52,7 @@ type Stream struct {
 	TaskID   string `json:"taskId,omitempty"`
 	Text     string `json:"text"`
 	Activity string `json:"activity"`
+	MsgID    string `json:"msgId,omitempty"` // 正在写的是哪条消息，Text 是它的内容
 }
 
 // Event 推给界面。
@@ -94,12 +95,13 @@ type State struct {
 }
 
 type session struct {
-	Key     string `json:"key"`
-	ID      string `json:"id"`
-	Backend string `json:"backend"`
-	Workdir string `json:"workdir"`
-	Cursor  int64  `json:"cursor"` // 已经带给 bot 的最后一条消息
-	Floor   int64  `json:"floor"`  // 「新话题」的分界线，之前的不再带
+	Key     string  `json:"key"`
+	ID      string  `json:"id"`
+	Backend string  `json:"backend"`
+	Workdir string  `json:"workdir"`
+	Cursor  int64   `json:"cursor"`         // 已经带给 bot 的最后一条消息
+	Floor   int64   `json:"floor"`          // 「新话题」的分界线，之前的不再带
+	Took    []int64 `json:"took,omitempty"` // 分界线之后、但已经在上一轮中途带给它的
 }
 
 // Core 是引擎。
@@ -218,6 +220,9 @@ func (c *Core) Start() {
 	c.wg.Add(1)
 	go c.tick()
 	c.do(func(b *batch) error {
+		if err := c.closeSayings(b); err != nil {
+			log.Printf("收尾没写完的消息失败: %v", err)
+		}
 		c.recover(b)
 		c.reconcileTasks(b)
 		return nil
@@ -610,7 +615,7 @@ func (c *Core) Streams() []Stream {
 	defer c.mu.Unlock()
 	out := []Stream{}
 	for _, a := range c.active {
-		out = append(out, a.stream())
+		out = append(out, a.liveStream())
 	}
 	return out
 }

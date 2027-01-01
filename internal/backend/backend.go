@@ -61,6 +61,7 @@ type Info struct {
 	Name  string `json:"name"`
 	Order int    `json:"-"` // 界面里的先后
 	Extra bool   `json:"-"` // 没装就不在界面里提
+	Curt  bool   `json:"-"` // 拒绝工具调用时带不了原因，模型会当成用户不同意
 }
 
 // Model 是一个可选的模型。应用不认识具体型号，都由后端报上来。

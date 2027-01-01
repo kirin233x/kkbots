@@ -173,6 +173,11 @@ func (s *Store) Search(words []string, limit int) ([]model.Message, error) {
 	return s.messages(query+` ORDER BY seq DESC LIMIT ?`, append(args, limit)...)
 }
 
+// Live 找还没写完的消息，上次中途退出时会留下。
+func (s *Store) Live() ([]model.Message, error) {
+	return s.messages(`SELECT seq, data FROM message WHERE json_extract(data, '$.live') = 1`)
+}
+
 // Message 按 id 取一条。
 func (s *Store) Message(id string) (model.Message, error) {
 	ms, err := s.messages(`SELECT seq, data FROM message WHERE id = ?`, id)

@@ -29,7 +29,7 @@ func New() *Backend { return &Backend{} }
 
 // Info 实现 backend.Backend。
 func (*Backend) Info() backend.Info {
-	return backend.Info{Name: "DeepSeek Harness", Order: 4, Extra: true}
+	return backend.Info{Name: "DeepSeek Harness", Order: 4, Extra: true, Curt: true}
 }
 
 // Locate 实现 backend.Backend。

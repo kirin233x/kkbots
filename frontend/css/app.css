@@ -297,9 +297,17 @@ button.copy-icon.copied svg { color: var(--good); }
 .job .state { max-width: 200px; }
 .sheet-turn + .theirs:not(.head) { margin-top: 0; }
 @media (max-width: 620px) { .job { grid-template-columns: 22px minmax(0, 1fr) auto; } .job-title { grid-column: 2 / 4; grid-row: 2; } }
-.queue { display: flex; align-items: center; gap: 6px; margin: 26px 0 0 4px; font-size: var(--f2); color: var(--faint); animation: rise .5s var(--glide); }
-.queue span { margin-left: 10px; }
-.leaving > .queue { animation: out .2s forwards; }
+.busy-row { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 24px 0 0; animation: rise .4s .26s var(--glide) backwards; }
+.leaving > .busy-row { animation: out .16s forwards; }
+.busy-one { display: flex; align-items: center; gap: 8px; max-width: 100%; height: 32px; padding: 0 8px 0 0; background: none; font-size: var(--f2); font-weight: 400; color: var(--muted); }
+.busy-one:hover:not(:disabled) { background: none; color: var(--text); }
+.busy-one b { font-weight: 500; color: var(--body); flex: none; }
+.busy-one svg { margin-right: 6px; flex: none; }
+.busy-one .doing { font-size: var(--f2); min-width: 0; }
+.busy-one.blocked .doing .roll > span { color: var(--alert); background: none; }
+.quote { display: block; max-width: 100%; height: 28px; padding: 0 0 0 10px; margin: 0 0 4px; background: none; border-radius: 0; box-shadow: inset 2px 0 0 var(--line); font-size: var(--f2); font-weight: 400; color: var(--muted); text-align: left; }
+.quote:hover:not(:disabled) { background: none; color: var(--text); }
+.quote span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- 正文 ---- */
 .w { animation: word .55s ease-out; }

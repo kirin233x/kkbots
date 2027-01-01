@@ -25,18 +25,16 @@ func TestFollowupAndVisibleText(t *testing.T) {
 	})
 	h.send("查资料")
 	h.wait("工具切换", func() bool { return len(ready) > 0 })
-	if s := h.c.Streams(); len(s) != 1 || s[0].Text != "先查资料。" {
-		t.Fatal(s)
+	if got := h.script(h.group().ID); got != "我：查资料\n主管：先查资料。" {
+		t.Fatal("说完一段就该看得到", got)
 	}
 	h.send("改成中文")
 	h.idle()
 	if len(h.who()) != 1 {
 		t.Fatal(h.who())
 	}
-	ms, err := h.c.Messages(h.group().ID, 0)
-	must(t, err)
-	if ms[len(ms)-1].Text != "先查资料。\n\n查好了。" {
-		t.Fatal(ms)
+	if got := h.script(h.group().ID); got != "我：查资料\n主管：先查资料。\n我：改成中文\n主管：查好了。" {
+		t.Fatal("插话之后的回答要在插话下面", got)
 	}
 }
 
