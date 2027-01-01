@@ -99,6 +99,9 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		}
 		if existing := c.duplicate(chat.ID, assignee, title, in.Detail); existing != nil && existing.ParentID == r.TaskID {
 			a.woke[assignee] = true
+			if existing.Status == model.InCheck {
+				return fmt.Sprintf("任务 #%d 已经做完，在等用户验收，这次没有重新开工。告诉用户这一点；要返工请用户打回。", existing.Num), nil
+			}
 			return fmt.Sprintf("复用已有任务 #%d，不要再次派发或催办。", existing.Num), nil
 		}
 		for _, t := range c.tasks {

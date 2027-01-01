@@ -91,6 +91,11 @@ func (c *Core) groupProgress(chatID, except string) string {
 	return strings.Join(rows, "\n")
 }
 
+const stoppedNote = "已停止"
+
+// stopped 是用户停掉、没有再开工的任务。
+func stopped(t *model.Task) bool { return t.Status == model.Todo && t.Note == stoppedNote }
+
 // 完成自己的部分不代表下游已交付。保留原状态，子任务验收后自动解除依赖。
 func (c *Core) progressMap() map[string]model.TaskStatus {
 	status := make(map[string]model.TaskStatus, len(c.tasks))
@@ -107,14 +112,19 @@ func (c *Core) progressMap() map[string]model.TaskStatus {
 		}
 		status[t.ID] = t.Status
 		if t.Status == model.Done {
+			// 有一件等用户就算等用户；否则有在做的算在做；剩下的只是在排队。停掉的算已经结束。
 			for _, child := range children[t.ID] {
-				if child.ChatID != t.ChatID {
+				if child.ChatID != t.ChatID || stopped(child) {
 					continue
 				}
 				switch visit(child) {
 				case model.Done:
 				case model.Doing:
 					status[t.ID] = model.Doing
+				case model.Todo:
+					if status[t.ID] == model.Done {
+						status[t.ID] = model.Todo
+					}
 				default:
 					status[t.ID] = model.Waiting
 					return model.Waiting

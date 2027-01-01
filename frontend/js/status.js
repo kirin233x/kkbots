@@ -16,7 +16,9 @@ const asks = { permission: '等你授权', question: '想问你', timeout: '没�
 export function taskState(t) {
   if (t.childStatus) return t.childStatus === 'doing'
     ? { key: 'doing', tone: 'run', text: '子任务进行中' }
-    : { key: 'waiting', tone: 'ask', text: '等待子任务' }
+    : t.childStatus === 'todo'
+      ? { key: 'todo', tone: '', text: '子任务在排队' }
+      : { key: 'waiting', tone: 'ask', text: '子任务等你' }
   const run = liveRun(t)
   const card = store.state.cards.find(k => k.taskId === t.id && k.kind !== 'review')
   if (card) return { key: 'waiting', tone: 'ask', text: card.title.startsWith('这次没跑成') ? '出错了' : asks[card.kind] || '等你决定' }

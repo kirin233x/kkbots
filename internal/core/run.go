@@ -469,7 +469,8 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 			r.Status = model.Stopped
 			if t != nil && (t.Status == model.Doing || t.Status == model.Waiting) {
 				c.setStatus(b, t, model.Todo)
-				t.Note = "已停止"
+				t.Note = stoppedNote
+				c.report(b, t)
 			}
 		case errors.Is(cause, errTimeout):
 			r.Status = model.Stopped
@@ -525,13 +526,18 @@ func (c *Core) succeed(b *batch, a *active, r *model.Run, t *model.Task, res bac
 	chat := c.chats[r.ChatID]
 	root := c.root(b, r.RootID, r.ChatID)
 
-	if text != "" || len(a.parts) > 0 {
-		m := c.message(r.ChatID, r.BotID, model.Text, a.visible(text))
+	// 用户看到的是整条回复，点名和结果都以它为准，不能只看最后一段。
+	full := a.visible(text)
+	if text == "" {
+		text = full
+	}
+	if full != "" {
+		m := c.message(r.ChatID, r.BotID, model.Text, full)
 		m.RunID, m.RootID, m.TaskID = r.ID, r.RootID, r.TaskID
 		b.add = append(b.add, m)
 		// 回复里点名别人，就把对方叫起来。@所有人 不触发任何人。
 		if chat.Kind == model.Group && !root.Stopped {
-			for _, id := range mention.Parse(text, c.members(chat)).IDs {
+			for _, id := range mention.Parse(full, c.members(chat)).IDs {
 				if id != r.BotID && !a.woke[id] {
 					c.wake(b, r.BotID, &model.Run{BotID: id, ChatID: r.ChatID, RootID: r.RootID, Trigger: m.ID, Kind: model.ChatRun})
 				}
@@ -632,6 +638,7 @@ func (c *Core) reviewCard(b *batch, r *model.Run, t *model.Task) {
 }
 
 // report 在派出的任务都有结果后，叫派活的 bot 回来汇总。
+// 任务做完、通过、停掉、删掉之后都要调它：别的任务可能就差这一件。
 func (c *Core) report(b *batch, done *model.Task) {
 	if parent := c.tasks[done.ParentID]; parent != nil && parent.Status == model.Done {
 		c.report(b, parent)
@@ -651,10 +658,10 @@ func (c *Core) report(b *batch, done *model.Task) {
 	fresh := false
 	var lines []string
 	for _, t := range list {
-		if statuses[t.ID] != t.Status || t.Status == model.Todo && t.Note != "已停止" || t.Status == model.Doing {
+		if statuses[t.ID] != t.Status || t.Status == model.Todo && !stopped(t) || t.Status == model.Doing {
 			return
 		}
-		fresh = fresh || !t.Reported
+		fresh = fresh || !t.Reported && !stopped(t) // 只剩用户自己停掉的，不用汇报
 		state := map[model.TaskStatus]string{model.InCheck: "待验收（用户还没确认）", model.Done: "完成", model.Waiting: "卡住了，等用户决定", model.Todo: "已停止"}[t.Status]
 		lines = append(lines, fmt.Sprintf("- #%d %s（%s）：%s\n  结果：%s", t.Num, t.Title, c.botName(t.Assignee), state, clip(join(t.Result, t.Note), 800)))
 	}

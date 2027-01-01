@@ -70,7 +70,7 @@ func (u *UI) call(method string, in request) (any, error) {
 	case "answer":
 		return nil, c.AnswerCard(in.ID, in.Yes, in.Text)
 	case "createTask":
-		return nil, c.CreateTask(in.ChatID, in.Title, in.Detail, in.Assignee)
+		return c.CreateTask(in.ChatID, in.Title, in.Detail, in.Assignee)
 	case "approveTask":
 		return nil, c.ApproveTask(in.ID)
 	case "rejectTask":

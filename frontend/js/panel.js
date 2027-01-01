@@ -1,6 +1,6 @@
 // 右侧面板：任务和详情。
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
-import { store, set, act, bot, name } from './store.js'
+import { store, set, act, bot, name, toast } from './store.js'
 import { brainText, useCatalog } from './brain.js'
 import { Icon, Segments, confirm, time } from './ui.js'
 import { Avatar, moodOf } from './shape.js'
@@ -62,7 +62,13 @@ function NewTask({ c, onDone }) {
   const field = useFocus()
   const submit = async e => {
     e.preventDefault()
-    if (title.trim() && await act('createTask', { chatId: c.id, title, detail, assignee })) onDone()
+    const made = title.trim() && await act('createTask', { chatId: c.id, title, detail, assignee })
+    if (!made) return
+    onDone()
+    if (made.existing) {
+      toast(`已经有同样的任务 #${made.num}，没有重复建`, 'note')
+      set({ task: made.id })
+    }
   }
   return html`<form class="new-task" onSubmit=${submit}>
     <input ref=${field} class="bare" placeholder="要做什么" value=${title} onInput=${e => setTitle(e.target.value)}/>

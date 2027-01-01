@@ -197,6 +197,8 @@ func (h *harness) task(num int) model.Task {
 	return model.Task{}
 }
 
+func second[T any](_ T, err error) error { return err }
+
 func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
@@ -454,7 +456,7 @@ func TestConcurrencyAndWorkdir(t *testing.T) {
 	_, err := h.c.SaveGroup(g.ID, g.Name, ids, ids[0])
 	must(t, err)
 	for _, id := range ids {
-		must(t, h.c.CreateTask(g.ID, "干活", "", id))
+		must(t, second(h.c.CreateTask(g.ID, "干活", "", id)))
 	}
 	// 三个默认 bot 共用工作目录，只能跑一个；另外两个各有目录。
 	h.wait("3 个在跑", func() bool { mu.Lock(); defer mu.Unlock(); return running == 3 })
@@ -484,7 +486,7 @@ func TestStop(t *testing.T) {
 		}
 		return "@开发 干活", nil
 	})
-	must(t, h.c.CreateTask(h.group().ID, "长活", "", h.bot("开发").ID))
+	must(t, second(h.c.CreateTask(h.group().ID, "长活", "", h.bot("开发").ID)))
 	h.wait("开工", func() bool { return len(h.who()) == 1 })
 	must(t, h.c.Stop(h.group().ID))
 	h.idle()
@@ -507,7 +509,7 @@ func TestTimeout(t *testing.T) {
 	s := h.c.State().Settings
 	s.TimeoutMinutes = 1
 	must(t, h.c.SaveSettings(s))
-	must(t, h.c.CreateTask(h.group().ID, "慢活", "", h.bot("开发").ID))
+	must(t, second(h.c.CreateTask(h.group().ID, "慢活", "", h.bot("开发").ID)))
 	card := h.card(model.Timeout)
 	h.idle()
 	if h.task(1).Status != model.Waiting {
@@ -528,7 +530,7 @@ func TestAskUser(t *testing.T) {
 		_, err := c.tool("ask_user", map[string]any{"question": "用什么颜色？", "options": []string{"蓝", "红"}})
 		return quiet, err
 	})
-	must(t, h.c.CreateTask(h.group().ID, "画图", "", h.bot("开发").ID))
+	must(t, second(h.c.CreateTask(h.group().ID, "画图", "", h.bot("开发").ID)))
 	card := h.card(model.Question)
 	h.idle()
 	if h.task(1).Status != model.Waiting {
@@ -624,8 +626,8 @@ func TestRestart(t *testing.T) {
 	}
 	h := setup(t, block)
 	dev := h.bot("开发").ID
-	must(t, h.c.CreateTask(h.group().ID, "第一个", "", dev))
-	must(t, h.c.CreateTask(h.group().ID, "第二个", "", dev))
+	must(t, second(h.c.CreateTask(h.group().ID, "第一个", "", dev)))
+	must(t, second(h.c.CreateTask(h.group().ID, "第二个", "", dev)))
 	h.wait("开工", func() bool { return len(h.who()) == 1 })
 	h.c.Close()
 

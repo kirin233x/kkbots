@@ -159,6 +159,16 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 			}
 		}
 		return d.say(ctx, obs, "拆成两件事派出去了，做完我来汇总。")
+	case has("转派"):
+		// 主管派给开发，开发把慢的那部分再派给助理。
+		next := map[string][2]string{"主管": {"开发", "转派：对接新接口"}, "开发": {"助理", "慢慢核对接口字段"}}[name]
+		if next[0] == "" {
+			return d.say(ctx, obs, "收到。")
+		}
+		if err := tool(req, "create_task", map[string]string{"title": next[1], "assignee": next[0]}); err != nil {
+			return none, err
+		}
+		return d.say(ctx, obs, "这部分交给"+next[0]+"。")
 	case has("接力"):
 		next := map[string]string{"开发": "助理", "助理": "开发"}[name]
 		if next == "" {

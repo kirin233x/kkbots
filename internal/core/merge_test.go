@@ -66,8 +66,8 @@ func TestMergeQueuedTask(t *testing.T) {
 		return "好", nil
 	})
 	g, id := h.group().ID, h.bot("开发").ID
-	must(t, h.c.CreateTask(g, "写示例", "", id))
-	must(t, h.c.CreateTask(g, "写示例。", "", id))
+	must(t, second(h.c.CreateTask(g, "写示例", "", id)))
+	must(t, second(h.c.CreateTask(g, "写示例。", "", id)))
 	if len(h.c.State().Tasks) != 1 {
 		t.Fatal("重复请求未被复用")
 	}

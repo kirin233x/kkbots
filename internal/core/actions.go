@@ -317,10 +317,18 @@ func (c *Core) newTask(b *batch, chat, title, detail, assignee, creator, root st
 	return t
 }
 
+// Created 是建任务的结果。Existing 表示已经有一件同样的，没有另建。
+type Created struct {
+	ID       string `json:"id"`
+	Num      int    `json:"num"`
+	Existing bool   `json:"existing"`
+}
+
 // CreateTask 是用户自己建任务并指派。
-func (c *Core) CreateTask(chatID, title, detail, assignee string) error {
+func (c *Core) CreateTask(chatID, title, detail, assignee string) (Created, error) {
 	title = strings.TrimSpace(title)
-	return c.do(func(b *batch) error {
+	var out Created
+	err := c.do(func(b *batch) error {
 		chat := c.chats[chatID]
 		switch {
 		case chat == nil:
@@ -331,6 +339,7 @@ func (c *Core) CreateTask(chatID, title, detail, assignee string) error {
 			return errors.New("请从群成员里选一个执行者")
 		}
 		if t := c.duplicate(chatID, assignee, title, detail); t != nil {
+			out = Created{ID: t.ID, Num: t.Num, Existing: true}
 			return nil // 用户重复提交时幂等返回，不再派发
 		}
 		root := newID("u")
@@ -338,8 +347,10 @@ func (c *Core) CreateTask(chatID, title, detail, assignee string) error {
 		c.root(b, root, chatID)
 		c.dispatched(b, c.settings.UserName, t, c.botName(assignee))
 		c.enqueue(b, &model.Run{BotID: assignee, ChatID: chatID, TaskID: t.ID, RootID: root, Kind: model.TaskRun})
+		out = Created{ID: t.ID, Num: t.Num}
 		return nil
 	})
+	return out, err
 }
 
 func (c *Core) hasLiveRun(taskID string) bool {
@@ -456,7 +467,8 @@ func (c *Core) StopTask(id string) error {
 				r.Status = model.Stopped
 				b.put("run", r.ID, r)
 				c.setStatus(b, t, model.Todo)
-				t.Note = "已停止"
+				t.Note = stoppedNote
+				c.report(b, t)
 			}
 		}
 		return nil
@@ -488,6 +500,7 @@ func (c *Core) deleteTask(b *batch, t *model.Task) {
 func (c *Core) DeleteTask(id string) error {
 	return c.userTask(id, func(b *batch, t *model.Task) error {
 		c.deleteTask(b, t)
+		c.report(b, t)
 		return nil
 	})
 }
@@ -651,10 +664,15 @@ func (c *Core) DeleteBot(id string) error {
 				b.put("run", r.ID, r)
 			}
 		}
+		var gone []*model.Task
 		for _, t := range c.tasks {
 			if t.Assignee == id && t.Status != model.Done {
 				c.deleteTask(b, t)
+				gone = append(gone, t)
 			}
+		}
+		for _, t := range gone {
+			c.report(b, t)
 		}
 		for _, card := range c.cardList() {
 			if card.BotID == id {

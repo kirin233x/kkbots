@@ -14,7 +14,7 @@ import (
 // 不根据关键词猜测任务相同。仅复用同会话、执行者、标题和要求都一致的未结束任务。
 func (c *Core) duplicate(chat, assignee, title, detail string) *model.Task {
 	for _, t := range c.tasks {
-		if t.ChatID != chat || t.Assignee != assignee || t.Status == model.Done || t.Note == "已停止" {
+		if t.ChatID != chat || t.Assignee != assignee || t.Status == model.Done || t.Note == stoppedNote {
 			continue
 		}
 		if sameTitle(t.Title, title) && t.Detail == strings.TrimSpace(detail) {
@@ -171,11 +171,11 @@ func (c *Core) reconcileTasks(b *batch) {
 				}
 			}
 		}
-		if src.Status == model.Done || src.Note == "已停止" {
+		if src.Status == model.Done || src.Note == stoppedNote {
 			continue
 		}
 		for _, dst := range list[:i] {
-			if dst.Status == model.Done || dst.Note == "已停止" || dst.ChatID != src.ChatID || dst.Assignee != src.Assignee || dst.ParentID != src.ParentID || dst.Detail != src.Detail || !sameTitle(dst.Title, src.Title) {
+			if dst.Status == model.Done || dst.Note == stoppedNote || dst.ChatID != src.ChatID || dst.Assignee != src.Assignee || dst.ParentID != src.ParentID || dst.Detail != src.Detail || !sameTitle(dst.Title, src.Title) {
 				continue
 			}
 			if c.mergeTask(b, src.ID, dst.ID) == nil {

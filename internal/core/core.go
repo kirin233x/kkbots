@@ -189,7 +189,7 @@ func (c *Core) Start() {
 	go c.tick()
 	c.do(func(b *batch) error {
 		c.recover(b)
-  c.reconcileTasks(b)
+		c.reconcileTasks(b)
 		return nil
 	})
 }
