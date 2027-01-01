@@ -214,6 +214,10 @@ func (c *Core) AnswerCard(id string, yes bool, text string) error {
 					return err
 				}
 			}
+		case model.Idea:
+			if err := c.answerIdea(b, card, m, yes); err != nil {
+				return err
+			}
 		case model.NewBot:
 			if yes {
 				if err := c.answerNewBot(b, card, m); err != nil {
@@ -381,15 +385,21 @@ func (c *Core) CreateTask(chatID, title, detail, assignee string) (Created, erro
 			out = Created{ID: t.ID, Num: t.Num, Existing: true}
 			return nil // 用户重复提交时幂等返回，不再派发
 		}
-		root := newID("u")
-		t := c.newTask(b, chatID, title, strings.TrimSpace(detail), assignee, model.UserID, root)
-		c.root(b, root, chatID)
-		c.dispatched(b, c.settings.UserName, t, c.botName(assignee))
-		c.enqueue(b, &model.Run{BotID: assignee, ChatID: chatID, TaskID: t.ID, RootID: root, Kind: model.TaskRun})
+		t := c.startTask(b, chatID, title, strings.TrimSpace(detail), assignee)
 		out = Created{ID: t.ID, Num: t.Num}
 		return nil
 	})
 	return out, err
+}
+
+// startTask 以用户的名义建任务并开工。需要持有锁。
+func (c *Core) startTask(b *batch, chatID, title, detail, assignee string) *model.Task {
+	root := newID("u")
+	t := c.newTask(b, chatID, title, detail, assignee, model.UserID, root)
+	c.root(b, root, chatID)
+	c.dispatched(b, c.settings.UserName, t, c.botName(assignee))
+	c.enqueue(b, &model.Run{BotID: assignee, ChatID: chatID, TaskID: t.ID, RootID: root, Kind: model.TaskRun})
+	return t
 }
 
 func (c *Core) hasLiveRun(taskID string) bool {
@@ -732,8 +742,13 @@ func (c *Core) DeleteBot(id string) error {
 		if cancel := c.tidying[id]; cancel != nil {
 			cancel()
 		}
+		if cancel := c.tidying[lookKey(id)]; cancel != nil {
+			cancel()
+		}
 		delete(c.upkeeps, id)
 		b.del("upkeep", id)
+		delete(c.looks, id)
+		b.del("look", id)
 		var gone []*model.Task
 		for _, t := range c.tasks {
 			if t.Assignee == id && t.Status != model.Done {

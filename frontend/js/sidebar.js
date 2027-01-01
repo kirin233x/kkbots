@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from '../vendor/preact-htm.js'
-import { store, set, act, select, bot, fold, layout, topicsOf } from './store.js'
+import { store, set, act, select, bot, fold, layout, topicsOf, waiting } from './store.js'
 import { Icon, ask, confirm } from './ui.js'
 import { openMenu } from './menu.js'
 import { Avatar, Cluster, moodOf } from './shape.js'
@@ -10,7 +10,7 @@ export function chatStatus(c) {
   const runs = store.state.runs.filter(r => r.chatId === c.id)
   return {
     working: runs.some(r => r.status === 'running'),
-    pending: store.state.cards.filter(k => k.chatId === c.id).length,
+    pending: waiting().filter(k => k.chatId === c.id).length,
     unread: c.lastSeq > c.readSeq,
   }
 }
@@ -165,8 +165,8 @@ export function Sidebar() {
     </div>
     <nav ...${dropInto('')}>
       <${Glide}/>
-      <${Items} items=${inbox} render=${() => html`<button class="row inbox" data-on=${store.view === 'inbox'} onClick=${() => set({ view: 'inbox', sidebar: false, dir: -1 })}>
-        <${Icon} name="inbox" size=${18}/><span class="row-name">等你处理</span>${cards.length ? html`<span class="needs">${cards.length}</span>` : null}
+      <${Items} items=${inbox} render=${() => html`<button class=${'row inbox' + (waiting().length ? '' : ' calm')} data-on=${store.view === 'inbox'} onClick=${() => set({ view: 'inbox', sidebar: false, dir: -1 })}>
+        <${Icon} name="inbox" size=${18}/><span class="row-name">等你处理</span>${waiting().length ? html`<span class="needs">${waiting().length}</span>` : null}
       </button>`}/>
       ${pinned.length > 0 && html`<h5>置顶</h5>`}<${Items} items=${pinned} render=${row}/>
       ${folders.map(f => html`<${Folder} key=${f.id} f=${f} chats=${f.chats}/>`)}

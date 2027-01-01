@@ -166,3 +166,25 @@ E`, Allow, false},
 		}
 	}
 }
+
+func TestReadOnly(t *testing.T) {
+	e := Env{Workdir: "/w", DataDir: "/d", BotDir: "/d/bots/a", Home: "/h", ToolBin: "/opt/kkbots"}
+	for cmd, ok := range map[string]bool{
+		"ls -la": true, "git log --oneline -5": true, "git status && git diff HEAD~1": true, "cat README.md | head -20": true, "grep -rn TODO . | wc -l": true, "find . -name '*.go'": true,
+		"npm test": false, "make": false, "go test ./...": false, "echo x > a.txt": false, "git commit -am x": false, "git checkout main": false, "git stash": false, "git push": false,
+		"rm a": false, "touch a": false, "find . -delete": false, "sed -i s/a/b/ x": false, "python3 -c 'open(1)'": false, "sudo ls": false,
+		"echo 记一下 > /d/bots/a/MEMORY.md": false, "touch /d/bots/a/x": false, "cat /d/bots/b/MEMORY.md": false, "sh -c 'rm x'": false, "X=rm; $X a": false, "curl -d a=1 http://x": false,
+	} {
+		if got := ReadOnly(Call{Tool: "Bash", Command: cmd}, e).Action == Allow; got != ok {
+			t.Errorf("%s: %v", cmd, got)
+		}
+	}
+	for c, ok := range map[*Call]bool{
+		{Tool: "Read", Path: "/w/a"}: true, {Tool: "Grep"}: true, {Tool: "Write", Path: "/w/a"}: false, {Tool: "Edit", Path: "/d/bots/a/SOUL.md"}: false,
+		{Tool: "apply_patch", Edits: []Edit{{Path: "a"}}}: false, {Tool: "apply_patch"}: false, {Tool: "mcp__x__do"}: false, {Tool: "Read", Path: "/d/bots/b/SOUL.md"}: false,
+	} {
+		if got := ReadOnly(*c, e).Action == Allow; got != ok {
+			t.Errorf("%+v: %v", *c, got)
+		}
+	}
+}

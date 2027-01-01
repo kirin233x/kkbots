@@ -70,6 +70,7 @@ func (c *Core) tick() {
 		if n%50 == 0 || c.opt.Now != nil { // 5 秒看一次有没有到点的
 			c.due()
 			c.nightly()
+			c.looking()
 		}
 		select {
 		case <-c.stop:

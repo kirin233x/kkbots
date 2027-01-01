@@ -70,6 +70,7 @@ const (
 	Schedule   MessageKind = "schedule" // 提议一个定时任务
 	ShareSkill MessageKind = "skill"    // 提议把自己的技能给大家用
 	NewBot     MessageKind = "newbot"   // 提议新建一个 bot
+	Idea       MessageKind = "idea"     // 主动看一圈之后的建议
 	Limit      MessageKind = "limit"
 	Timeout    MessageKind = "timeout"
 	Review     MessageKind = "review"
@@ -94,6 +95,7 @@ type Card struct {
 	Answer   string   `json:"answer,omitempty"`
 	Routine  *Routine `json:"routine,omitempty"`
 	Soul     string   `json:"soul,omitempty"` // 提议的新 bot 的人格
+	Ask      string   `json:"ask,omitempty"`  // 建议交给它做时的说明
 }
 
 // Routine 是定时任务。Every、Date、Days+Time 三选一。

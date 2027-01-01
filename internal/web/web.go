@@ -185,6 +185,10 @@ func (u *UI) call(method string, in request) (any, error) {
 		return nil, c.DeleteSkill(in.ID, in.Name)
 	case "shareSkill":
 		return nil, c.ShareSkill(in.ID, in.Name)
+	case "setLook":
+		return nil, c.SetLook(in.ID, in.Yes)
+	case "look":
+		return c.LookAround(in.ID)
 	case "tidy":
 		return c.Tidy(in.ID)
 	case "undoTidy":

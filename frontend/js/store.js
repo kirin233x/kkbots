@@ -190,6 +190,9 @@ export const fold = (id, on) => { store.shut[id] = on; save('shut', store.shut);
 
 export const ordered = () => { const l = layout(); return [...l.pinned, ...l.folders.flatMap(f => f.chats), ...l.groups, ...l.dms] }
 
+// 等用户处理的。建议看不看都行，不算在数里。
+export const waiting = () => store.state.cards.filter(k => k.kind !== 'idea')
+
 // 说清是哪个聊天。话题要带上它属于谁。
 export const chatName = c => c?.parent ? `${chat(c.parent)?.name} · ${c.name}` : c?.name
 

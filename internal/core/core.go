@@ -73,6 +73,7 @@ type PendingCard struct {
 	TaskID string            `json:"taskId"`
 	RootID string            `json:"rootId"`
 	Title  string            `json:"title"`
+	At     time.Time         `json:"at,omitzero"`
 }
 
 // State 是界面需要的全部状态（不含消息和日志）。
@@ -83,6 +84,7 @@ type State struct {
 	Runs     []model.Run     `json:"runs"` // 只含没结束的
 	Routines []model.Routine `json:"routines"`
 	Folders  []model.Folder  `json:"folders"`
+	Looks    []Look          `json:"looks"`
 	Cards    []PendingCard   `json:"cards"`
 	Settings model.Settings  `json:"settings"`
 	Backends []BackendInfo   `json:"backends"`
@@ -121,7 +123,8 @@ type Core struct {
 	routines map[string]*model.Routine
 	folders  map[string]*model.Folder
 	upkeeps  map[string]*upkeep
-	tidying  map[string]context.CancelFunc // 正在整理记忆的 bot
+	looks    map[string]*look
+	tidying  map[string]context.CancelFunc // 正在整理记忆或者看一圈的 bot
 	subs     map[chan Event]bool
 	order    int64
 	closed   bool
@@ -156,7 +159,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -169,6 +172,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "card", func(v PendingCard) { c.cards[v.ID] = &v }),
 		store.Load(st, "session", func(v session) { c.sessions[v.Key] = &v }),
 		store.Load(st, "routine", func(v model.Routine) { c.routines[v.ID] = &v }),
+		store.Load(st, "look", func(v look) { c.looks[v.BotID] = &v }),
 		store.Load(st, "upkeep", func(v upkeep) { c.upkeeps[v.BotID] = &v }),
 		store.Load(st, "folder", func(v model.Folder) { c.folders[v.ID] = &v }),
 		store.Load(st, "file", func(v savedFile) { c.files[v.ID] = &v }),
@@ -487,7 +491,7 @@ func (c *Core) dispatched(b *batch, by string, t *model.Task, who string) {
 func (c *Core) addCard(b *batch, m *model.Message, notifyKind string) {
 	m.Card.Status = model.CardPending
 	b.add = append(b.add, m)
-	card := &PendingCard{ID: m.ID, ChatID: m.ChatID, Kind: m.Kind, BotID: m.Sender, RunID: m.RunID, TaskID: m.TaskID, RootID: m.RootID, Title: m.Card.Title}
+	card := &PendingCard{ID: m.ID, ChatID: m.ChatID, Kind: m.Kind, BotID: m.Sender, RunID: m.RunID, TaskID: m.TaskID, RootID: m.RootID, Title: m.Card.Title, At: c.now()}
 	c.cards[m.ID] = card
 	b.put("card", m.ID, card)
 	b.notifies = append(b.notifies, Notification{Kind: notifyKind, Title: c.botName(m.Sender), Body: m.Card.Title, ChatID: m.ChatID})
@@ -522,7 +526,7 @@ func (c *Core) cardList() []*PendingCard {
 }
 
 func (c *Core) snapshot() State {
-	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Settings: c.settings, DataDir: c.opt.DataDir}
+	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Looks: []Look{}, Settings: c.settings, DataDir: c.opt.DataDir}
 	for _, v := range c.bots {
 		s.Bots = append(s.Bots, *v)
 	}
@@ -551,6 +555,10 @@ func (c *Core) snapshot() State {
 	for _, v := range c.routines {
 		s.Routines = append(s.Routines, *v)
 	}
+	for id := range c.bots {
+		s.Looks = append(s.Looks, c.lookState(id))
+	}
+	sort.Slice(s.Looks, func(i, j int) bool { return s.Looks[i].BotID < s.Looks[j].BotID })
 	for _, v := range c.folders {
 		s.Folders = append(s.Folders, *v)
 	}

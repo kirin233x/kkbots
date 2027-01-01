@@ -18,6 +18,7 @@ import (
 
 	"github.com/kirin233x/kkbots/internal/app"
 	"github.com/kirin233x/kkbots/internal/core"
+	"github.com/kirin233x/kkbots/internal/model"
 	"github.com/kirin233x/kkbots/internal/shellenv"
 	"github.com/kirin233x/kkbots/internal/web"
 )
@@ -187,7 +188,7 @@ func desktop() error {
 			wapp.Event.Emit("kkbots", e)
 			switch {
 			case e.State != nil:
-				if c := len(e.State.Cards); c != badge && runtime.GOOS == "darwin" {
+				if c := waiting(e.State.Cards); c != badge && runtime.GOOS == "darwin" {
 					badge = c
 					label := ""
 					if c > 0 {
@@ -216,4 +217,15 @@ func failed(wapp *application.App, handler *atomic.Pointer[http.Handler], cause 
 	wapp.Window.NewWithOptions(application.WebviewWindowOptions{Title: "kkbots", Width: 520, Height: 300, URL: "/"})
 	_ = wapp.Run()
 	return cause
+}
+
+// waiting 是等用户处理的件数。建议看不看都行，不算。
+func waiting(cards []core.PendingCard) int {
+	n := 0
+	for _, c := range cards {
+		if c.Kind != model.Idea {
+			n++
+		}
+	}
+	return n
 }

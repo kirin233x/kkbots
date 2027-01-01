@@ -33,6 +33,7 @@ type Request struct {
 	Env          []string // 完整环境变量
 	Binary       string   // 可执行文件，空表示用默认名字
 	Auto         bool     // 用后端自带的自动审查；否则由应用全部放行（四类仍要问）
+	ReadOnly     bool     // 只看不改。后端有只读沙箱就用上，没有就靠 Observer 拒绝
 	Trigger      string   // 叫醒它的那句话
 	Images       []string // 用户这次发来的图片。能直接给模型看的后端就给，路径在 Prompt 里也有
 }

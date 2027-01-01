@@ -518,6 +518,27 @@ const tests = {
     await p.waitForFunction(() => [...document.querySelectorAll('.turn.theirs')].at(-1)?.innerText.includes('我是翻译'), null, { timeout: 8000 })
     ok('同意后建好、进群、能干活', true)
   },
+  // 主动看一圈：开关、现在看、建议卡片
+  async looks({ p, idle, ok }) {
+    await p.locator('.row', { hasText: '开发' }).first().click()
+    await p.click('button[aria-label="详情"]')
+    await p.waitForSelector('.looking')
+    ok('默认关着', (await p.locator('.looking .toggle').getAttribute('aria-checked')) === 'false')
+    await p.click('.looking .toggle')
+    await p.waitForSelector('.looking .toggle[aria-checked="true"]')
+    await p.click('.look-now button')
+    await p.waitForSelector('.k-idea >> nth=1')
+    ok('提了两条，没有直接开工', (await p.locator('.k-idea').count()) === 2 && (await p.locator('.chat .turn.live').count()) === 0)
+    ok('不算在等你处理的数里', (await p.locator('.needs').count()) === 0)
+    await p.locator('.k-idea', { hasText: '旧接口' }).locator('button:has-text("不用")').click()
+    await p.locator('.k-idea', { hasText: '失败次数' }).locator('button:has-text("交给它做")').click()
+    await p.waitForSelector('.k-review')
+    ok('点了才开工，做完照样验收', (await p.locator('.k-idea').count()) === 0)
+    await idle()
+    await p.click('.look-now button')
+    await p.waitForSelector('.toast:has-text("没什么要提的")')
+    ok('说过的不再提', (await p.locator('.k-idea').count()) === 0)
+  },
   // 附件：选文件、粘贴、拖进来、去掉、发出去、看大图、bot 发回来
   async files({ p, send, idle, ok }) {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')

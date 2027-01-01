@@ -119,6 +119,9 @@ func (b *Backend) args(req backend.Request, bin string) []string {
 		"--include-partial-messages", "--permission-prompt-tool", "stdio", "--permission-mode", mode,
 		// 问用户走应用自己的 ask_user。
 		"--disallowedTools", "AskUserQuestion"}
+	if req.ReadOnly {
+		args[len(args)-1] += ",Write,Edit,NotebookEdit"
+	}
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
 		if b.supportsSnapshot(bin, req.Env) {

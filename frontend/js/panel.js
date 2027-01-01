@@ -2,7 +2,7 @@
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
 import { store, set, act, bot, name, toast } from './store.js'
 import { brainText, useCatalog } from './brain.js'
-import { Icon, Segments, confirm, time } from './ui.js'
+import { Icon, Segments, Toggle, confirm, time } from './ui.js'
 import { Avatar, moodOf } from './shape.js'
 import { Items, Roll, useAutoHeight, useFocus } from './motion.js'
 import { Reply } from './cards.js'
@@ -117,6 +117,24 @@ function Forget({ c }) {
   return c.lastSeq > 0 && html`<div class="links"><button onClick=${go}>让${c.kind === 'dm' ? '它' : '大家'}忘掉上面的对话<${Icon} name="fresh" size=${15}/></button></div>`
 }
 
+// Looking 是「主动看一圈」的开关和上次的结果。
+function Looking({ id }) {
+  const l = store.state.looks?.find(x => x.botId === id) || {}
+  const [busy, setBusy] = useState(false)
+  const working = busy || l.busy
+  const look = async () => {
+    setBusy(true)
+    const out = await act('look', { id })
+    setBusy(false)
+    if (out) toast(out.found ? `提了 ${out.found} 条建议` : '看了一圈，没什么要提的', 'ok')
+  }
+  const last = working ? '正在看…' : l.problem ? `上次没看成：${l.problem}` : l.at ? `${time(l.at)} 看过，${l.found ? `提了 ${l.found} 条` : '没什么要提的'}` : ''
+  return html`<div class="looking">
+    <div class="set"><span>主动看一圈<small>白天闲着时看看项目，提几条建议。只看不改，一天最多三次。</small></span><${Toggle} label="主动看一圈" on=${l.on} onChange=${yes => act('setLook', { id, yes })}/></div>
+    <div class="look-now"><small role="status">${last}</small><span class="spacer"></span><button class="quiet" disabled=${working} onClick=${look}>现在看</button></div>
+  </div>`
+}
+
 function Info({ c }) {
   const b = c.kind === 'dm' && bot(c.members[0])
   const [files, setFiles] = useState(null)
@@ -137,6 +155,7 @@ function Info({ c }) {
         <button onClick=${open('skills')}>技能<span>${files?.skills?.length ? files.skills.length + ' 个' : '还没有'}</span><${Icon} name="right" size=${14}/></button>
         ${store.host && html`<button onClick=${() => act('reveal', { id: b.id })}>打开文件夹<${Icon} name="right" size=${14}/></button>`}
       </div>
+      <${Looking} id=${b.id}/>
       <${Forget} c=${c}/>
       <p class="faint path">${b.workdir}</p>
     </div>`

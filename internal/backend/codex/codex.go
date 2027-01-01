@@ -188,6 +188,9 @@ func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Obse
 		config["sandbox_workspace_write.network_access"] = true
 		config["sandbox_workspace_write.writable_roots"] = writable(req)
 	}
+	if req.ReadOnly {
+		params["sandbox"] = "read-only"
+	}
 	if req.Model != "" {
 		params["model"] = req.Model
 	}

@@ -765,6 +765,16 @@ input.asked { width: 100%; height: 36px; margin-top: 12px; padding: 0 12px; bord
 .brings pre, .soul pre { max-height: 220px; overflow: auto; margin: 8px 0; padding: 12px; border-radius: var(--r2); background: var(--fill); text-align: left; white-space: pre-wrap; font-family: inherit; font-size: var(--f2); line-height: 1.7; overflow-wrap: anywhere; }
 .brings summary, .soul summary { cursor: pointer; color: var(--muted); font-size: var(--f2); line-height: 28px; }
 
+/* ---- 主动看一圈 ---- */
+.looking { margin: 12px 0; padding: 12px; border-radius: var(--r2); background: var(--fill); font-size: var(--f2); }
+.looking .set { align-items: flex-start; gap: 12px; padding: 0; min-height: 0; border: 0; }
+.looking .set > span { flex: 1; min-width: 0; white-space: normal; }
+.looking small { display: block; color: var(--muted); font-size: var(--f1); line-height: 1.6; }
+.look-now { display: flex; align-items: center; margin-top: 4px; min-height: 28px; }
+.look-now .quiet { height: 28px; padding: 0 8px; margin-right: -8px; }
+.k-idea { --hue: var(--idea); --spot: var(--idea); }
+.row.inbox.calm, .row.inbox.calm[data-on="true"] { color: var(--muted); }
+
 /* ---- 搜聊天 ---- */
 .found h4 { margin: 12px 12px 4px; font-size: var(--f1); font-weight: 500; color: var(--muted); }
 .found .hit { display: block; height: auto; padding: 8px 12px; white-space: normal; text-align: left; }

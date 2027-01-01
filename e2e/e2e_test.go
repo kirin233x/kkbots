@@ -650,6 +650,38 @@ func TestTidyMemory(t *testing.T) {
 	}
 }
 
+// 看一圈的时候只读：模型硬要改东西也改不成，能看的照样能看。
+func TestLookAround(t *testing.T) {
+	a, fake, _ := setup(t)
+	dev := strings.TrimPrefix(a.dm("开发"), "dm-")
+	made := filepath.Join(a.work, "looked.txt")
+	group := ""
+	for _, c := range a.state().State.Chats {
+		if !strings.HasPrefix(c.ID, "dm-") {
+			group = c.ID
+		}
+	}
+	for _, command := range []string{"echo 看得见", "touch looked.txt"} {
+		ok := strings.HasPrefix(command, "echo")
+		// 助理照常做，开发听到了同一句话，看一圈时会再碰到。
+		a.must("send", map[string]any{"chatId": group, "text": "@助理 " + cmd(command)}, nil)
+		a.idle()
+		_ = os.Remove(made)
+		mark := fake.Mark()
+		if err := a.call("look", map[string]any{"id": dev}, nil); err == nil {
+			t.Fatal("没给建议也算看完了")
+		}
+		if _, err := os.Stat(made); err == nil {
+			t.Fatal("看一圈时改了东西")
+		}
+		got := fake.Since(mark)
+		denied := strings.Contains(got, "现在只能看") || strings.Contains(got, "rejected tool") // dsh 带不了原因
+		if denied == ok {
+			t.Fatalf("%s: 放行得不对\n%.3000s", command, got[max(0, len(got)-3000):])
+		}
+	}
+}
+
 // 图片和文件：能直接看图的后端要把图递给模型；bot 发回来的文件用户看得到。
 func TestAttachments(t *testing.T) {
 	a, fake, which := setup(t)

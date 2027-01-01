@@ -118,6 +118,25 @@ func Check(c Call, e Env) Verdict {
 	return v
 }
 
+// ReadOnly 只放行看得出不改东西的调用，别的一律拒绝。自己的文件夹也不能写。
+func ReadOnly(c Call, e Env) Verdict {
+	v := Check(c, e)
+	if v.Action == Deny {
+		return v
+	}
+	if v.Action == Ask || v.Mutates || kindOf(c.Tool) == kWrite || len(c.Edits) > 0 || kindOf(c.Tool) == kShell && writesAny(c.Command, e) {
+		return Verdict{Action: Deny, Reason: "现在只能看，不能改东西，也不能跑会改东西的命令"}
+	}
+	return v
+}
+
+// writesAny 把自己的文件夹也当成不能写的地方再看一遍。
+func writesAny(command string, e Env) bool {
+	e.BotDir = filepath.Join(e.DataDir, "没有这个目录")
+	v := checkShell(command, e)
+	return v.Action != Allow || v.Mutates
+}
+
 func check(c Call, e Env) Verdict {
 	switch kindOf(c.Tool) {
 	case kShell:

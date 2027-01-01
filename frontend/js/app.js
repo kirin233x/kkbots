@@ -1,5 +1,5 @@
 import { html, render, useEffect } from '../vendor/preact-htm.js'
-import { store, useStore, changed, set, act, select, start, chat, chatName, ordered, load } from './store.js'
+import { store, useStore, changed, set, act, select, start, chat, chatName, ordered, load, waiting } from './store.js'
 import { Sidebar } from './sidebar.js'
 import { Chat, Unfold } from './chat.js'
 import { Panel } from './panel.js'
@@ -75,7 +75,7 @@ function App() {
     }
   }, [])
 
-  const count = store.state?.cards.length
+  const count = store.state && waiting().length
   useEffect(() => { document.title = count ? `(${count}) kkbots` : 'kkbots' }, [count])
 
   // 弹窗收起的瞬间就把焦点还给输入框，不等退场播完。

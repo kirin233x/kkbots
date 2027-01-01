@@ -149,6 +149,12 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return none, err
 	}
 	switch {
+	case req.Trigger == "看一圈":
+		time.Sleep(600 * time.Millisecond)
+		if strings.Contains(req.Prompt, "- 改登录：限制失败次数") {
+			return d.say(ctx, obs, "<ideas>[]</ideas>")
+		}
+		return d.say(ctx, obs, `<ideas>[{"title":"改登录：限制失败次数","why":"昨天聊到 5 次就锁定，代码里还没有。","task":"连续输错 5 次锁定 15 分钟，提示还剩几次。"},{"title":"清掉没人用的旧接口","why":"v1 登录接口已经没有调用方了。","task":"删掉 v1 登录接口和它的测试。"}]</ideas>`)
 	case req.Trigger == "整理记忆":
 		// 去掉重复的，再补一条。
 		_, now, _ := strings.Cut(req.Prompt, "# 现在的 MEMORY.md\n\n")
