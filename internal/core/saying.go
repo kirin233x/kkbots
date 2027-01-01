@@ -5,6 +5,7 @@ package core
 
 import (
 	"strings"
+	"time"
 
 	"github.com/kirin233x/kkbots/internal/model"
 	"github.com/kirin233x/kkbots/internal/policy"
@@ -150,7 +151,14 @@ func (c *Core) manners(a *active, call policy.Call) string {
 	if !a.greet || len(a.said) > 0 || strings.Contains(call.Command, " tool ask_user") {
 		return ""
 	}
-	a.nudged = true
+	// 同一批的几个操作一起拦；之后再来就是不听劝，放它过去，不能没完没了地拦。
+	if a.nudges >= 5 || a.nudges > 0 && time.Since(a.nudged) > 700*time.Millisecond {
+		a.greet = false
+		return ""
+	}
+	if a.nudges++; a.nudges == 1 {
+		a.nudged = time.Now()
+	}
 	return "用户还在等你回应，你一句话都没说。先写一句话告诉用户你听懂了什么、打算怎么做，写完马上接着做刚才这一步。不是不让你做。"
 }
 

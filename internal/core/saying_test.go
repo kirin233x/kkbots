@@ -141,7 +141,7 @@ func TestSpeakFirst(t *testing.T) {
 			if allow() || allow() {
 				t.Error("同一条里的几个操作都要拦")
 			}
-			c.obs.Reset()
+			time.Sleep(800 * time.Millisecond) // 有的后端被拦了也不报新的一步
 			if !allow() {
 				t.Error("只拦一次")
 			}

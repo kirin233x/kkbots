@@ -133,9 +133,9 @@ func (r *responsesRequest) decide(id int) map[string]any {
 		for j := len(bs) - 1; j >= 0; j-- {
 			if g := patchRe.FindStringSubmatch(bs[j].Text); g != nil {
 				if r.code {
-					return script("apply_patch", g[1])
+					return withWord(script("apply_patch", g[1]), again)
 				}
-				return map[string]any{"type": "custom_tool_call", "id": "ctc_" + call, "call_id": call, "name": "apply_patch", "input": g[1]}
+				return withWord(map[string]any{"type": "custom_tool_call", "id": "ctc_" + call, "call_id": call, "name": "apply_patch", "input": g[1]}, again)
 			}
 			if say, ok := aside(bs[j].Text); ok {
 				return map[string]any{"text": say}

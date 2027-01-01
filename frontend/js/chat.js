@@ -206,11 +206,11 @@ function Busy({ c, runs }) {
     const task = run.taskId && store.state.tasks.find(t => t.id === run.taskId)
     const text = mood === 'wait' ? '等你点头'
       : side ? '在看你的消息' : run.status !== 'running' ? '排队中'
-      : more ? '新消息收到了，做完这一步就看'
+      : more ? (mine.some(r => r.asks && r.kind === 'chat') ? '做完手上这一步，就加上你刚说的' : '新消息收到了，做完这一步就看')
       : now || (run.greet && !spoke(c.id, run.id) ? '在看你的消息' : '在想')
     return { id, run, task, mood: run.status === 'running' ? mood : 'sleep', text }
   }).filter(Boolean)
-  return html`<${Presence}>${list.length > 0 && html`<div class="busy-row">${list.map(x => html`<button key=${x.id} class=${'busy-one' + (x.mood === 'wait' ? ' blocked' : '')} title=${x.task ? `#${x.task.num} ${x.task.title}` : '看它在做什么'} aria-label=${`${name(x.id)}：${x.text}`}
+  return html`<${Presence}>${list.length > 0 && html`<div class="busy-row">${list.map(x => html`<button key=${x.id} class=${'busy-one' + (x.mood === 'wait' ? ' blocked' : '')} disabled=${!x.task && !store.display.process} title=${x.task ? `#${x.task.num} ${x.task.title}` : '看它在做什么'} aria-label=${`${name(x.id)}：${x.text}`}
       onClick=${() => x.task ? set({ panel: 'tasks', task: x.task.id }) : set({ modal: { type: 'log', runId: x.run.id, live: true } })}>
       <${Avatar} id=${x.id} size=${28} mood=${x.mood} live=${true}/><b>${name(x.id)}</b><span class="doing"><${Roll} text=${x.text}/></span></button>`)}</div>`}</${Presence}>`
 }

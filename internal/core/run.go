@@ -54,7 +54,8 @@ type active struct {
 	replyTo string         // 现在回的是用户的哪条消息
 	greet   bool           // 还没跟用户打招呼，不让动手
 	hello   bool           // 第一段话是回用户的，后台任务的也要马上发出去
-	nudged  bool           // 已经提醒过一次
+	nudged  time.Time      // 什么时候提醒过它先开口
+	nudges  int            // 提醒了几个操作
 	took    []int64        // 中途带给它的追问
 	held    []string       // 后台任务做的过程中说的，做完一起发
 	aside   bool           // 抽空回话的小窗口
@@ -437,7 +438,7 @@ func (o *observer) Reset() {
 	_ = o.c.do(func(b *batch) error {
 		o.c.endSaying(b, o.a, "", false)
 		o.a.text.Reset()
-		if o.a.nudged {
+		if o.a.nudges > 0 {
 			o.a.greet = false // 提醒过了，不再拦第二次
 		}
 		if o.a.doing == "" {
