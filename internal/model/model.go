@@ -57,6 +57,7 @@ const (
 	Question   MessageKind = "question"
 	Proposal   MessageKind = "proposal"
 	Schedule   MessageKind = "schedule" // 提议一个定时任务
+	ShareSkill MessageKind = "skill"    // 提议把自己的技能给大家用
 	Limit      MessageKind = "limit"
 	Timeout    MessageKind = "timeout"
 	Review     MessageKind = "review"

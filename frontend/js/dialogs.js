@@ -9,6 +9,7 @@ import { Brain, Folder } from './brain.js'
 import { Changes } from './changes.js'
 import { Picture } from './files.js'
 import { RoutineEditor } from './routines.js'
+import { Skills } from './skills.js'
 
 const close = () => set({ modal: null })
 
@@ -40,10 +41,7 @@ function BotEditor({ id, tab: first }) {
     <textarea class="file" disabled=${files === null} value=${files === null ? '' : fileValue(key)} onInput=${e => { const v = e.target.value; setTexts(t => ({ ...t, [key]: v })) }} spellcheck="false" aria-label=${key}></textarea></div>`
   const body = tab === 'soul' ? editor('soul', '它是谁、怎么做事、绝不做什么。每次开工都会带上。')
     : tab === 'memory' ? editor('memory', '只有它自己能看到。它会自己记，你也可以改。')
-    : tab === 'skills' ? html`<div key="skills" class="tab-page">
-      ${files?.skills?.length ? html`<ul class="skills">${files.skills.map(s => html`<li><b>${s.name}</b><span>${s.summary}</span></li>`)}</ul>` : html`<p>还没有技能。</p>`}
-      <p class="muted">对它说「把刚才的做法存成技能」，或者自己写一份 <code>skills/名字/SKILL.md</code>，用得上时它会读。</p>
-      ${store.host && html`<button onClick=${() => act('reveal', { id })}>打开文件夹</button>`}</div>`
+    : tab === 'skills' ? html`<div key="skills" class="tab-page"><${Skills} owner=${id}/></div>`
     : html`<div key="profile" class="tab-page">
       <div class="portrait"><${Avatar} info=${form} size=${92} live=${true} watch=${true}/>
         <input class="name" maxlength="20" aria-label="名字" autocomplete="off" spellcheck="false" ...${bind('name')}/>
@@ -134,8 +132,11 @@ function Settings() {
 function Common() {
   const [text, setText] = useState(null)
   useEffect(() => { act('common').then(o => o && setText(o.text)) }, [])
+  const [tab, setTab] = useState('text')
   const save = async () => { if (await act('saveCommon', { text })) { toast('已保存', 'ok'); close() } }
-  return html`<${Modal} title="通识" onClose=${close} size="wide" footer=${html`<span class="spacer"></span>
+  const head = html`<${Segments} label="栏目" value=${tab} onChange=${setTab} options=${[['text', '通识'], ['skills', '共享技能']]}/>`
+  if (tab === 'skills') return html`<${Modal} title="共享技能" head=${head} onClose=${close} size="wide"><div key="skills" class="tab-page"><${Skills}/></div></${Modal}>`
+  return html`<${Modal} title="通识" head=${head} onClose=${close} size="wide" footer=${html`<span class="spacer"></span>
       <button onClick=${close}>取消</button><button class="primary" disabled=${text === null} onClick=${save}>保存</button>`}>
     <p class="muted">所有成员每次开工都会带上。bot 只能提议，要你点头才写进来。</p>
     <textarea class="file" autofocus placeholder="例如：\n- 项目在 ~/code/app\n- 提交信息用中文" value=${text ?? ''} disabled=${text === null} aria-label="通识" onInput=${e => setText(e.target.value)}></textarea>

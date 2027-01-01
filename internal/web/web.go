@@ -137,6 +137,17 @@ func (u *UI) call(method string, in request) (any, error) {
 		return map[string]string{"text": c.Common()}, nil
 	case "saveCommon":
 		return nil, c.SaveCommon(in.Text)
+	case "sharedSkills":
+		return c.SharedSkills(), nil
+	case "skill":
+		text, err := c.ReadSkill(in.ID, in.Name)
+		return map[string]string{"text": text}, err
+	case "saveSkill":
+		return nil, c.SaveSkill(in.ID, in.File, in.Name, in.Text)
+	case "deleteSkill":
+		return nil, c.DeleteSkill(in.ID, in.Name)
+	case "shareSkill":
+		return nil, c.ShareSkill(in.ID, in.Name)
 	case "logs":
 		return c.Logs(in.ID)
 	case "pickDirectory":

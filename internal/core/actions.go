@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -211,6 +210,12 @@ func (c *Core) AnswerCard(id string, yes bool, text string) error {
 					text = m.Card.Detail
 				}
 				if err := c.appendCommon(text); err != nil {
+					return err
+				}
+			}
+		case model.ShareSkill:
+			if yes {
+				if err := c.moveSkill(card.BotID, m.Card.Title); err != nil {
 					return err
 				}
 			}
@@ -836,13 +841,6 @@ type BotFiles struct {
 	Skills []Skill `json:"skills"`
 }
 
-// Skill 是 skills/ 下的一个技能。
-type Skill struct {
-	Name    string `json:"name"`
-	Summary string `json:"summary"`
-	Path    string `json:"path"`
-}
-
 func (c *Core) botDir(id string) string { return filepath.Join(c.opt.DataDir, "bots", id) }
 
 func (c *Core) commonPath() string { return filepath.Join(c.opt.DataDir, "shared", "COMMON.md") }
@@ -865,30 +863,6 @@ func writeFile(path, text string) error {
 		return err
 	}
 	return os.Rename(tmp, path)
-}
-
-func (c *Core) skills(id string) []Skill {
-	out := []Skill{}
-	dir := filepath.Join(c.botDir(id), "skills")
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		path := filepath.Join(dir, e.Name(), "SKILL.md")
-		data := readFile(path)
-		if data == "" {
-			continue
-		}
-		s := Skill{Name: e.Name(), Path: path}
-		for _, line := range strings.Split(data, "\n") {
-			line = strings.TrimSpace(strings.TrimPrefix(line, "description:"))
-			if line != "" && line != "---" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "name:") {
-				s.Summary = clip(line, 120)
-				break
-			}
-		}
-		out = append(out, s)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
 }
 
 func (c *Core) exists(id string) bool {

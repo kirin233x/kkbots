@@ -195,6 +195,21 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return d.say(ctx, obs, "[静默]")
 	case has("附件", "看图"):
 		return d.say(ctx, obs, fmt.Sprintf("收到 %d 个附件，其中 %d 张图。", strings.Count(req.Prompt, "附件「"), len(req.Images)))
+	case has("技能"):
+		if req.Dirs == nil {
+			return d.say(ctx, obs, "这里存不了技能。")
+		}
+		dir := filepath.Join(req.Dirs[0], "skills", "检查表单")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return none, err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\ndescription: 改了表单、要确认校验规则时用\n---\n\n1. 每个输入框试空值、太长、格式不对\n2. 看错误提示是不是在输入框下面\n"), 0o600); err != nil {
+			return none, err
+		}
+		if err := tool(req, "propose_skill", map[string]string{"name": "检查表单"}); err != nil {
+			return none, err
+		}
+		return d.say(ctx, obs, "存好了，也可以给大家用。")
 	case has("每天", "定时"):
 		if err := tool(req, "propose_routine", map[string]string{"title": "整理昨天的变化", "detail": "看看工作目录昨天改了什么，写成三句话。", "time": "09:00", "days": "工作日", "assignee": "助理"}); err != nil {
 			return none, err
