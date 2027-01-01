@@ -169,8 +169,18 @@ func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Obse
 		hooks["PostToolUse"] = []any{map[string]any{"matcher": nil, "hookCallbackIds": []string{"followup"}}}
 	}
 	_ = p.Send(map[string]any{"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "initialize", "hooks": hooks}})
+	var content any = req.Prompt
+	if len(req.Images) > 0 {
+		blocks := []any{map[string]any{"type": "text", "text": req.Prompt}}
+		for _, path := range req.Images {
+			if mime, data, err := backend.Image(path); err == nil {
+				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": mime, "data": data}})
+			}
+		}
+		content = blocks
+	}
 	_ = p.Send(map[string]any{"type": "user", "parent_tool_use_id": nil, "session_id": req.SessionID,
-		"message": map[string]any{"role": "user", "content": req.Prompt}})
+		"message": map[string]any{"role": "user", "content": content}})
 
 	started := time.NewTimer(90 * time.Second)
 	defer started.Stop()

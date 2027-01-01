@@ -2,6 +2,7 @@
 package web
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -11,8 +12,11 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +28,7 @@ import (
 type Host interface {
 	PickDirectory() (string, error)
 	Reveal(path string) error
+	OpenFile(path string) error
 }
 
 // UI 是界面接口。
@@ -50,6 +55,8 @@ type request struct {
 	Members  []string       `json:"members"`
 	Leader   string         `json:"leader"`
 	Settings model.Settings `json:"settings"`
+	Files    []string       `json:"files"`
+	Data     []byte         `json:"data"` // base64，macOS 的网页视图传不了二进制请求体
 }
 
 func (u *UI) call(method string, in request) (any, error) {
@@ -60,7 +67,18 @@ func (u *UI) call(method string, in request) (any, error) {
 	case "messages":
 		return c.Messages(in.ChatID, in.Before)
 	case "send":
-		return nil, c.Send(in.ChatID, in.Text)
+		return nil, c.Send(in.ChatID, in.Text, in.Files...)
+	case "upload":
+		return c.AddFile(in.Name, bytes.NewReader(in.Data))
+	case "openFile":
+		if u.Host == nil {
+			return nil, errors.New("网页版不能打开本机文件")
+		}
+		_, path, err := c.Attachment(in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, u.Host.OpenFile(path)
 	case "stop":
 		return nil, c.Stop(in.ChatID)
 	case "read":
@@ -185,6 +203,8 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/events":
 		u.events(w, r)
+	case strings.HasPrefix(r.URL.Path, "/files/"):
+		u.file(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		// 只收 JSON 请求，别的网页发不出这种跨站请求。
 		if r.Method != http.MethodPost || !strings.HasPrefix(r.Header.Get("content-type"), "application/json") {
@@ -192,7 +212,7 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var in request
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&in); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 48<<20)).Decode(&in); err != nil {
 			writeError(w, err)
 			return
 		}
@@ -206,6 +226,33 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.FileServerFS(u.Assets).ServeHTTP(w, r)
 	}
+}
+
+// file 送出附件。只有常见图片在页面里显示，别的一律下载，防止里面的脚本在应用页面里跑起来。
+func (u *UI) file(w http.ResponseWriter, r *http.Request) {
+	f, path, err := u.Core.Attachment(strings.TrimPrefix(r.URL.Path, "/files/"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer in.Close()
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	kind := "application/octet-stream"
+	if slices.Contains([]string{"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"}, f.Type) {
+		kind = f.Type
+	} else {
+		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+	}
+	h.Set("Content-Type", kind)
+	http.ServeContent(w, r, "", time.Time{}, in)
 }
 
 func (u *UI) events(w http.ResponseWriter, r *http.Request) {

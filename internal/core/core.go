@@ -113,6 +113,7 @@ type Core struct {
 	active   map[string]*active
 	pending  map[string]chan decision // 授权卡片
 	merging  map[string]bool          // 正在合并或退回的任务
+	files    map[string]*savedFile
 	subs     map[chan Event]bool
 	order    int64
 	closed   bool
@@ -147,7 +148,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -159,6 +160,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "root", func(v model.Root) { c.roots[v.ID] = &v }),
 		store.Load(st, "card", func(v PendingCard) { c.cards[v.ID] = &v }),
 		store.Load(st, "session", func(v session) { c.sessions[v.Key] = &v }),
+		store.Load(st, "file", func(v savedFile) { c.files[v.ID] = &v }),
 		store.Load(st, "settings", func(v savedSettings) { c.settings = v.current() }),
 	)
 	if err != nil {
@@ -198,6 +200,7 @@ func (c *Core) Start() {
 		return nil
 	})
 	c.sweep()
+	c.sweepFiles()
 }
 
 // Close 停掉正在干的活（下次打开接着做）并关闭数据库。
@@ -421,6 +424,9 @@ func (c *Core) preview(m *model.Message) string {
 	text := m.Text
 	if m.Card != nil {
 		text = m.Card.Title
+	}
+	if text == "" && len(m.Files) > 0 {
+		text = "[" + m.Files[0].Name + "]"
 	}
 	// 列表里不显示 Markdown 记号。
 	text = strings.Join(strings.Fields(markup.Replace(text)), " ")

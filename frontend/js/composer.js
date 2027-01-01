@@ -4,6 +4,7 @@ import { Icon } from './ui.js'
 import { Avatar, noticeTyping } from './shape.js'
 import { Glide, Presence, animate, ease } from './motion.js'
 import { hue } from './markdown.js'
+import { Tray, addFiles, pendingFiles } from './files.js'
 
 // 光标前正在打的 @。
 function mentionAt(text, caret) {
@@ -21,6 +22,8 @@ export function Composer({ c, busy }) {
   const box = useRef()
   const shell = useRef()
   const under = useRef()
+  const picker = useRef()
+  const files = pendingFiles(c.id)
 
   const tall = useRef(0)
   useLayoutEffect(() => {
@@ -72,15 +75,16 @@ export function Composer({ c, busy }) {
 
   const send = async () => {
     const value = text.trim()
-    if (!value || sending) return
+    if (!value && !files.length || sending || files.some(f => f.busy)) return
     setSending(true)
     store.launch = { rect: box.current.getBoundingClientRect(), text: value, at: performance.now() }
     animate(shell.current, [{ transform: 'scale(1)' }, { transform: 'scale(.985)' }, { transform: 'scale(1)' }], 420, ease.glide)
     update('')
+    store.files[c.id] = []
     setPopup(null)
     window.dispatchEvent(new CustomEvent('kkbots:sent'))
-    const ok = await act('send', { chatId: c.id, text: value })
-    if (!ok) update(value)
+    const ok = await act('send', { chatId: c.id, text: value, files: files.map(f => f.id) })
+    if (!ok) { update(value); store.files[c.id] = files }
     setSending(false)
   }
 
@@ -109,7 +113,15 @@ export function Composer({ c, busy }) {
   }
 
   // 有字就发送；没字又有人在忙，同一个按钮变成停止；两样都要时，停止单独站在旁边。
-  const ready = !!text.trim()
+  const ready = !!text.trim() || files.length > 0
+  const loading = files.some(f => f.busy)
+  const paste = e => {
+    const list = e.clipboardData?.files
+    // 从表格、网页复制的文字常常附带一张图，有字就当文字贴。
+    if (!list?.length || e.clipboardData.getData('text/plain')) return
+    e.preventDefault()
+    addFiles(c.id, list)
+  }
   const mode = ready ? 'send' : busy ? 'stop' : 'idle'
   const lead = bot(c.leader)?.name
   return html`<div class="composer-wrap">
@@ -122,15 +134,18 @@ export function Composer({ c, busy }) {
       </button>`)}
     </div>`}</${Presence}>
     <div class="composer" ref=${shell} onMouseDown=${e => { if (e.target === e.currentTarget) { e.preventDefault(); box.current.focus() } }}>
+      ${files.length > 0 && html`<${Tray} chat=${c.id}/>`}
+      <button class="tool attach" data-tip="加图片或文件" aria-label="加图片或文件" onClick=${() => picker.current.click()}><${Icon} name="clip" size=${18}/></button>
+      <input type="file" multiple hidden ref=${picker} aria-label="选择附件" onChange=${e => { addFiles(c.id, e.target.files); e.target.value = ''; box.current.focus() }}/>
       <div class="paper"><div class="ink" ref=${under} aria-hidden="true">${paint()}${'\u200b'}</div>
       <textarea ref=${box} rows="1" value=${text} aria-label="消息"
         placeholder=${c.kind === 'group' ? `交给${lead || '大家'}，或者 @ 某个成员` : `和${c.name}说点什么`}
-        onInput=${e => { update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key}
+        onInput=${e => { update(e.target.value); refresh(); noticeTyping(e.target) }} onKeyDown=${key} onPaste=${paste}
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
         onClick=${refresh} onBlur=${() => setPopup(null)} onScroll=${e => { under.current.scrollTop = e.target.scrollTop }}></textarea></div>
       <${Presence} ms=${180}>${busy && ready && html`<button class="halt" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><i></i></button>`}</${Presence}>
       <button class=${'go ' + mode} title=${mode === 'stop' ? '全部停止（⌘.）' : '发送（Enter）'} aria-label=${mode === 'stop' ? '停止' : '发送'}
-        disabled=${mode === 'idle'} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>
+        disabled=${mode === 'idle' || mode === 'send' && loading} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>
         <${Icon} name="up"/><i></i>
       </button>
     </div>

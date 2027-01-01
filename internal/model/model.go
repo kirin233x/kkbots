@@ -80,19 +80,28 @@ type Card struct {
 	Answer   string   `json:"answer,omitempty"`
 }
 
+// Attachment 是一个图片或文件。
+type Attachment struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	Type string `json:"type"` // 按内容认出来的类型，如 image/png
+}
+
 // Message 是聊天里的一条。
 type Message struct {
-	Seq     int64       `json:"seq"`
-	ID      string      `json:"id"`
-	ChatID  string      `json:"chatId"`
-	Sender  string      `json:"sender"`
-	Kind    MessageKind `json:"kind"`
-	Text    string      `json:"text"`
-	Card    *Card       `json:"card,omitempty"`
-	TaskID  string      `json:"taskId,omitempty"`
-	RunID   string      `json:"runId,omitempty"`
-	RootID  string      `json:"rootId,omitempty"`
-	Created time.Time   `json:"created"`
+	Seq     int64        `json:"seq"`
+	ID      string       `json:"id"`
+	ChatID  string       `json:"chatId"`
+	Sender  string       `json:"sender"`
+	Kind    MessageKind  `json:"kind"`
+	Text    string       `json:"text"`
+	Files   []Attachment `json:"files,omitempty"`
+	Card    *Card        `json:"card,omitempty"`
+	TaskID  string       `json:"taskId,omitempty"`
+	RunID   string       `json:"runId,omitempty"`
+	RootID  string       `json:"rootId,omitempty"`
+	Created time.Time    `json:"created"`
 }
 
 // File 是改动里的一个文件。

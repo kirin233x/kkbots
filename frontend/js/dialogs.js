@@ -7,6 +7,7 @@ import { Glide, Presence } from './motion.js'
 import { Looks } from './create.js'
 import { Brain, Folder } from './brain.js'
 import { Changes } from './changes.js'
+import { Picture } from './files.js'
 
 const close = () => set({ modal: null })
 
@@ -227,6 +228,7 @@ function dialog(m) {
     case 'common': return html`<${Common} key="common"/>`
     case 'log': return html`<${Log} key=${'log' + m.runId} runId=${m.runId} live=${m.live}/>`
     case 'changes': return html`<${Changes} key=${'changes' + m.taskId} taskId=${m.taskId} first=${m.key} close=${close}/>`
+    case 'image': return html`<${Picture} key=${'image' + m.file.id} file=${m.file} close=${close}/>`
     case 'switcher': return html`<${Switcher} key="switcher"/>`
   }
   return null

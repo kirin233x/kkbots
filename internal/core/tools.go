@@ -22,6 +22,7 @@ type toolArgs struct {
 	Status   string   `json:"status"`
 	Note     string   `json:"note"`
 	Text     string   `json:"text"`
+	Path     string   `json:"path"`
 	Question string   `json:"question"`
 	Options  []string `json:"options"`
 }
@@ -33,6 +34,9 @@ func (c *Core) Tool(token, name string, raw json.RawMessage) (string, error) {
 		if err := json.Unmarshal(raw, &in); err != nil {
 			return "", fmt.Errorf("参数不是合法的 JSON: %w", err)
 		}
+	}
+	if name == "share_file" { // 要读写文件，不能占着锁
+		return c.share(token, in.Path, in.Text)
 	}
 	var out string
 	var logRun string

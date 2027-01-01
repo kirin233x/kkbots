@@ -116,6 +116,7 @@ type state struct {
 type message struct {
 	Sender, Kind, Text, RunID string
 	Card                      *struct{ Status, Detail, Title string }
+	Files                     []struct{ ID, Name string }
 }
 
 func (a *app) state() state {
@@ -615,6 +616,34 @@ func TestAntigravityGuard(t *testing.T) {
 	if len(cards("timeout")) != 2 {
 		t.Fatal("钩子没加载却没有说明")
 	}
+}
+
+// 图片和文件：能直接看图的后端要把图递给模型；bot 发回来的文件用户看得到。
+func TestAttachments(t *testing.T) {
+	a, fake, which := setup(t)
+	dev := a.dm("开发")
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	var f struct{ ID, Type string }
+	a.must("upload", map[string]any{"name": "截图.png", "data": pixel}, &f)
+	if f.Type != "image/png" {
+		t.Fatal(f)
+	}
+	mark := fake.Mark()
+	a.must("send", map[string]any{"chatId": dev, "text": "看图，再发回来 " + cmd(`printf 表格 > 结果.csv && "$KKBOTS_BIN" tool share_file '{"path":"结果.csv","text":"做好了"}'`), "files": []string{f.ID}}, nil)
+	a.idle()
+	got := fake.Since(mark)
+	if !strings.Contains(got, "截图.png") {
+		t.Fatal("没告诉 bot 附件在哪")
+	}
+	if seen := strings.Contains(got, pixel[:60]); seen != (which != "dsh") {
+		t.Fatalf("图片有没有递给模型: %v", seen)
+	}
+	for _, m := range a.messages(dev) {
+		if len(m.Files) == 1 && m.Sender != "user" && m.Text == "做好了" && m.Files[0].Name == "结果.csv" {
+			return
+		}
+	}
+	t.Fatal("bot 发的文件没到: " + a.lastReply(dev))
 }
 
 // 代码任务在独立副本里做：原目录不动，打回后接着原会话，通过才合进来。

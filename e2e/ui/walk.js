@@ -172,6 +172,66 @@ const tests = {
       (await p.locator('.task.open .task-title').innerText()).includes('改一下说明') && (await p.locator('.task').count()) === 3,
     )
   },
+  // 附件：选文件、粘贴、拖进来、去掉、发出去、看大图、bot 发回来
+  async files({ p, send, idle, ok }) {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    const packs = p.locator('.tray .pack:not(.busy)')
+    await p.setInputFiles('.composer input[type=file]', [
+      { name: '截图.png', mimeType: 'image/png', buffer: png },
+      { name: '说明.md', mimeType: 'text/markdown', buffer: Buffer.from('# 你好') },
+    ])
+    await p.waitForFunction(() => document.querySelectorAll('.tray .pack:not(.busy)').length === 2)
+    ok('选文件加进来，图片有缩略图', (await p.locator('.tray img').count()) === 1)
+    const give = type =>
+      p.evaluate(
+        ([type, data]) => {
+          const t = new DataTransfer()
+          t.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], type + '.png', { type: 'image/png' }))
+          const box = document.querySelector('.composer textarea')
+          if (type === 'paste') box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true }))
+          else for (const e of ['dragenter', 'dragover', 'drop']) box.dispatchEvent(new DragEvent(e, { dataTransfer: t, bubbles: true, cancelable: true }))
+        },
+        [type, png.toString('base64')],
+      )
+    await give('paste')
+    await give('drop')
+    await p.waitForFunction(() => document.querySelectorAll('.tray .pack:not(.busy)').length === 4)
+    await p.waitForTimeout(400)
+    ok('粘贴和拖放都行，提示收起', (await p.locator('.drop').count()) === 0)
+    await p.locator('.row').nth(1).click()
+    await p.waitForTimeout(300)
+    ok('换会话不串附件', (await p.locator('.tray').count()) === 0)
+    await p.locator('.row').first().click()
+    await p.click('button[aria-label="去掉 drop.png"]')
+    await p.waitForTimeout(500)
+    ok('能去掉', (await packs.count()) === 3)
+    await send('@开发 看图')
+    await idle()
+    ok('发出去，bot 收到', (await p.locator('.turn.theirs').last().innerText()).includes('收到 3 个附件，其中 2 张图'))
+    ok('消息里显示', (await p.locator('.mine .pic').count()) === 2 && (await p.locator('.mine a.pack').count()) === 1 && (await p.locator('.tray').count()) === 0)
+    await p.locator('.mine .pic').first().click()
+    await p.waitForSelector('.modal.picture img')
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(400)
+    await send('@开发 画一张图')
+    await p.waitForSelector('.theirs .pic img')
+    await idle()
+    ok('bot 发回来的图', await p.locator('.theirs .pic img').evaluate(e => e.naturalWidth === 480))
+    const huge = await p.evaluate(() => {
+      const c = document.createElement('canvas')
+      c.width = 3000
+      c.height = 1500
+      c.getContext('2d').fillRect(0, 0, 3000, 1500)
+      return c.toDataURL('image/png').split(',')[1]
+    })
+    await p.setInputFiles('.composer input[type=file]', [{ name: '大图.png', mimeType: 'image/png', buffer: Buffer.from(huge, 'base64') }])
+    await p.waitForFunction(() => document.querySelectorAll('.tray .pack:not(.busy)').length === 1)
+    await p.locator('.composer textarea').press('Enter')
+    await p.waitForTimeout(600)
+    ok('大图缩小了再发', await p.locator('.mine .pic img').last().evaluate(async e => (await e.decode(), e.naturalWidth === 2400)))
+    ok('不写字只发图', (await p.locator('.mine').last().locator('.bubble').count()) === 0 && (await p.locator('.mine').last().locator('.pic').count()) === 1)
+    await idle()
+  },
   // 看改了什么：副本里的通过后才合进来；聊天里直接改的能退回
   async changes({ p, send, idle, ok, work }) {
     fs.mkdirSync(work, { recursive: true })

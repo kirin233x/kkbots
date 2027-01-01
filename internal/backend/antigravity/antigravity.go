@@ -240,10 +240,17 @@ func (b *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	s.boxed = s.native || sandboxed(req.Env)
 
 	prompt := req.Prompt
+	var images []any
+	for _, path := range req.Images {
+		if mime, data, err := backend.Image(path); err == nil {
+			images = append(images, map[string]any{"type": "image", "mimeType": mime, "data": data})
+		}
+	}
 	for round := 0; ; round++ {
 		s.text.Reset()
 		s.step, s.failed = "", ""
-		r, err := s.Call("session/prompt", map[string]any{"sessionId": s.Session, "prompt": []any{map[string]any{"type": "text", "text": prompt}}})
+		r, err := s.Call("session/prompt", map[string]any{"sessionId": s.Session, "prompt": append([]any{map[string]any{"type": "text", "text": prompt}}, images...)})
+		images = nil
 		switch {
 		case ctx.Err() != nil:
 			return none, ctx.Err()

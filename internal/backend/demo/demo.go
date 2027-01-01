@@ -7,6 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -177,6 +181,20 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 			next = "开发"
 		}
 		return d.say(ctx, obs, "收到。@"+next+" 接力")
+	case has("画"):
+		path := filepath.Join(req.Workdir, "草图.png")
+		if ok, err := act(policy.Call{Tool: "Write", Path: path}); err != nil || !ok {
+			return none, err
+		}
+		if err := os.WriteFile(path, sketch(), 0o644); err != nil {
+			return none, err
+		}
+		if err := tool(req, "share_file", map[string]string{"path": path, "text": "画好了，你看看。"}); err != nil {
+			return none, err
+		}
+		return d.say(ctx, obs, "[静默]")
+	case has("附件", "看图"):
+		return d.say(ctx, obs, fmt.Sprintf("收到 %d 个附件，其中 %d 张图。", strings.Count(req.Prompt, "附件「"), len(req.Images)))
 	case has("问我"):
 		if err := tool(req, "ask_user", map[string]any{"question": "登录失败几次后锁定账号？", "options": []string{"3 次", "5 次", "不锁定"}}); err != nil {
 			return none, err
@@ -249,6 +267,19 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return d.say(ctx, obs, "改好了。\n\n```ts\nif (!email.includes('@')) return '邮箱格式不对'\n```\n\n改动在 `"+filepath.Base(path)+"`，跑过一遍没问题。")
 	}
 	return d.say(ctx, obs, "我是"+name+"，收到。\n\n试试这些说法：\n\n1. **分工**做一个功能\n2. 帮我**改**点东西\n3. **问我**一个问题\n4. **删除**旧的构建产物\n5. 让大家**接力**\n6. 来个**慢**活")
+}
+
+// sketch 画一张渐变图。
+func sketch() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 480, 270))
+	for y := range 270 {
+		for x := range 480 {
+			img.Set(x, y, color.RGBA{uint8(70 + x/4), uint8(110 + y/3), 235, 255})
+		}
+	}
+	var b bytes.Buffer
+	_ = png.Encode(&b, img)
+	return b.Bytes()
 }
 
 // sample 把各种 Markdown 写法放在一起，看排版用。

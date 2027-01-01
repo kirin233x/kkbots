@@ -3,7 +3,9 @@ package backend
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,12 +14,13 @@ import (
 	"github.com/kirin233x/kkbots/internal/policy"
 )
 
-// Request 是一次叫醒要做的事。
-// Followup is offered only after the user message and its fallback turn are durable.
+// Followup 是做的过程中用户补充的话。用户消息和候补的那一轮都落库之后才会送来。
 type Followup struct {
 	Text   string
 	Accept func()
 }
+
+// Request 是一次叫醒要做的事。
 type Request struct {
 	Followups    <-chan Followup
 	SessionID    string // 空表示新会话
@@ -31,6 +34,7 @@ type Request struct {
 	Binary       string   // 可执行文件，空表示用默认名字
 	Auto         bool     // 用后端自带的自动审查；否则由应用全部放行（四类仍要问）
 	Trigger      string   // 叫醒它的那句话
+	Images       []string // 用户这次发来的图片。能直接给模型看的后端就给，路径在 Prompt 里也有
 }
 
 // Observer 接收后端干活时发生的事。实现要能并发调用。
@@ -79,6 +83,15 @@ type Backend interface {
 	// Catalog 查可选的模型，不调用模型。只看 req 里的 Workdir、Env、Binary。
 	Catalog(ctx context.Context, req Request) (Catalog, error)
 	Run(ctx context.Context, req Request, obs Observer) (Result, error)
+}
+
+// Image 读出一张图片，给要内嵌内容的后端用。
+func Image(path string) (mime, data string, err error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	return http.DetectContentType(b), base64.StdEncoding.EncodeToString(b), nil
 }
 
 // Find 找可执行文件：先看用户填的，再看 PATH，最后看常见位置（~ 开头表示用户目录）。

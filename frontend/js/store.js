@@ -29,6 +29,7 @@ export const store = {
   task: null,            // 任务面板里要展开的那个
   drafts: saved('drafts') || {},
   toasts: [],
+  files: {},             // 会话 → 还没发出去的附件
 }
 
 const listeners = new Set()

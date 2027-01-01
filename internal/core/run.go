@@ -305,7 +305,7 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 				a.seq = seq
 				req.SystemPrompt = c.systemPrompt(botCopy, chatCopy)
 				c.mu.Unlock()
-				req.Prompt, req.Trigger = prompt, trigger
+				req.Prompt, req.Trigger, req.Images = prompt, trigger, c.triggerImages(run)
 				c.log(a.runID, "提示词\n"+prompt)
 				res, err = be.Run(ctx, req, &observer{c: c, a: a, ctx: ctx, bot: botCopy})
 			}
@@ -317,6 +317,18 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 			c.finish(a, res, err, cause)
 		}()
 	})
+}
+
+// triggerImages 是叫醒它的那条消息里的图片。
+func (c *Core) triggerImages(r model.Run) []string {
+	if r.Trigger == "" {
+		return nil
+	}
+	m, err := c.st.Message(r.Trigger)
+	if err != nil {
+		return nil
+	}
+	return c.images(m.Files)
 }
 
 func (c *Core) log(run, line string) {

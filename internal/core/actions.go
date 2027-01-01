@@ -27,9 +27,9 @@ func (c *Core) members(chat *model.Chat) []mention.Member {
 }
 
 // Send 发一条用户消息。@某个 bot 由它回答，@所有人 每个都回答，没有 @ 由主 bot 回答。
-func (c *Core) Send(chatID, text string) error {
+func (c *Core) Send(chatID, text string, files ...string) error {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && len(files) == 0 {
 		return errors.New("消息是空的")
 	}
 	return c.do(func(b *batch) error {
@@ -37,8 +37,12 @@ func (c *Core) Send(chatID, text string) error {
 		if chat == nil {
 			return errors.New("这个会话不存在了")
 		}
+		attached, err := c.take(b, chatID, files)
+		if err != nil {
+			return err
+		}
 		m := c.message(chatID, model.UserID, model.Text, text)
-		m.RootID = m.ID
+		m.RootID, m.Files = m.ID, attached
 		var targets []string
 		if chat.Kind == model.Direct {
 			targets = chat.Members
@@ -655,6 +659,7 @@ func (c *Core) deleteChat(b *batch, chat *model.Chat) {
 		}
 	}
 	b.wipe = append(b.wipe, chat.ID)
+	c.dropFiles(b, chat.ID)
 	delete(c.chats, chat.ID)
 	b.del("chat", chat.ID)
 }

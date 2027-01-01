@@ -34,7 +34,7 @@ func (c *Core) offer(b *batch, q *model.Run, m *model.Message) {
 			continue
 		}
 		b.after = append(b.after, func() {
-			f := backend.Followup{Text: "用户补充（请在当前轮优先处理，不重复已做的工作）：" + m.Text, Accept: func() {
+			f := backend.Followup{Text: "用户补充（请在当前轮优先处理，不重复已做的工作）：" + m.Text + c.listFiles(m.Files), Accept: func() {
 				_ = c.do(func(tx *batch) error {
 					if c.active[a.runID] != a || c.runs[q.ID] != q || q.Status != model.Queued {
 						return nil

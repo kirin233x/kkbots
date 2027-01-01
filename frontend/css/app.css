@@ -211,7 +211,7 @@ body.mac .side-top { padding: 11px 10px 12px 80px; }
 .leaving > .scrim { animation: out .24s forwards; }
 
 /* ---- 主区 ---- */
-.chat { height: 100%; display: flex; flex-direction: column; animation: in .3s; }
+.chat { position: relative; height: 100%; display: flex; flex-direction: column; animation: in .3s; }
 .top { display: flex; align-items: center; gap: 2px; padding: 0 10px 0 18px; height: 52px; flex: none; position: relative; z-index: 5; --wails-draggable: drag; }
 .top .title { background: none; font-size: var(--f3); font-weight: 500; padding: 0 6px; margin-left: -6px; height: 32px; line-height: 32px; min-width: 0; border-radius: var(--r1); cursor: default; }
 .top button.title { cursor: pointer; }
@@ -391,7 +391,7 @@ tbody tr:hover { background: var(--tint); }
 
 /* ---- 输入框 ---- */
 .composer-wrap { position: relative; flex: none; width: 100%; max-width: 736px; margin: 0 auto; padding: 0 28px 20px; z-index: 6; }
-.composer { display: flex; align-items: flex-end; gap: 8px; background: var(--sheet); border-radius: 26px; padding: 8px 8px 8px 24px; box-shadow: 0 0 0 var(--hair) var(--edge), 0 8px 24px -10px rgba(20, 28, 60, .16); transition: box-shadow var(--d2); cursor: text; }
+.composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; background: var(--sheet); border-radius: 26px; padding: 8px; box-shadow: 0 0 0 var(--hair) var(--edge), 0 8px 24px -10px rgba(20, 28, 60, .16); transition: box-shadow var(--d2); cursor: text; }
 :root[data-theme="dark"] .composer { background: var(--pop); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .composer { background: var(--pop); } }
 .composer:focus-within { box-shadow: 0 0 0 1px var(--ring), 0 0 0 4px var(--tint), 0 8px 24px -10px rgba(20, 28, 60, .18); }
@@ -690,6 +690,35 @@ input.name:focus-visible, input.intro:focus-visible, input.bare:focus-visible, t
 .log strong { display: block; margin: 8px; font-size: var(--f2); }
 .task-archive { margin-top: 12px; overflow-wrap: anywhere; }
 .task-archive summary { color: var(--muted); cursor: pointer; }
+
+/* ---- 附件 ---- */
+.tray { flex: 1 0 100%; order: -1; display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 4px 8px; max-height: 176px; overflow: auto; }
+.pack { display: inline-flex; align-items: center; gap: 8px; max-width: 240px; height: 48px; padding: 0 12px 0 6px; border-radius: var(--r2); background: var(--fill); color: var(--text); font-weight: 400; text-decoration: none; text-align: left; }
+a.pack:hover, button.pack:hover:not(:disabled) { background: var(--fill-2); }
+.pack.busy { opacity: .6; }
+.pack img, .pack .glyph { width: 36px; height: 36px; border-radius: var(--r1); object-fit: cover; flex: none; }
+.pack .glyph { display: grid; place-items: center; background: var(--tint); color: var(--accent-text); }
+.pack-name { min-width: 0; display: grid; line-height: 1.4; }
+.pack-name b { font-weight: 400; font-size: var(--f2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pack-name small { font-size: var(--f1); color: var(--muted); }
+.pack .tool { width: 28px; height: 28px; margin-right: -8px; flex: none; }
+.attach { align-self: flex-end; width: 36px; height: 36px; flex: none; color: var(--muted); }
+.attach[data-tip]::after { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
+.files-in { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.mine .files-in { justify-content: flex-end; }
+.pics { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 0 100%; }
+.mine .pics { justify-content: flex-end; }
+.pic { padding: 0; height: auto; background: var(--fill); border-radius: var(--r3); overflow: hidden; box-shadow: 0 0 0 var(--hair) var(--line); }
+.pic img { display: block; max-width: min(360px, 64vw); max-height: 280px; min-width: 48px; min-height: 48px; object-fit: contain; }
+.pics.many .pic img { width: 148px; height: 148px; object-fit: cover; }
+.drop { position: absolute; inset: 8px; z-index: 30; display: grid; place-items: center; border-radius: var(--r3); background: color-mix(in srgb, var(--sheet) 82%, transparent); box-shadow: inset 0 0 0 1.5px var(--ring); color: var(--accent-text); pointer-events: none; animation: in .16s; }
+.drop span { display: flex; align-items: center; gap: 8px; font-size: var(--f4); }
+.leaving > .drop { animation: out .16s forwards; }
+.modal.picture { width: auto; max-width: 100%; max-height: 100%; }
+.modal.picture > .body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.modal.picture img { max-width: min(1200px, calc(100vw - 64px)); max-height: calc(100vh - 128px); object-fit: contain; display: block; margin: 0 auto; cursor: zoom-out; background: var(--code); }
+.caption { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 20px; font-size: var(--f2); }
+.caption .faint { margin: 0; flex: 1; }
 
 /* ---- 改动 ---- */
 .changed { margin: 10px 0 4px; }

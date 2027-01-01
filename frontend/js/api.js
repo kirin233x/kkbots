@@ -39,6 +39,9 @@ export function openExternal(url) {
   else window.open(url, '_blank', 'noopener,noreferrer')
 }
 
+// 没接住的文件拖放会让整个页面跳走。
+for (const type of ['dragover', 'drop']) window.addEventListener(type, e => e.preventDefault())
+
 export async function copy(text) {
   if (runtime) await runtime.Clipboard.SetText(text)
   else await navigator.clipboard.writeText(text)

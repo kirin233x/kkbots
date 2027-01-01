@@ -8,6 +8,7 @@ import { chatStatus } from './sidebar.js'
 import { Avatar, moodOf } from './shape.js'
 import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { brainText, useCatalog } from './brain.js'
+import { Files, addFiles } from './files.js'
 import { StateTag, dispatchOf, moodText, plain, taskState } from './status.js'
 
 function Header({ c }) {
@@ -112,6 +113,7 @@ function Mine({ m, names, isNew }) {
     const from = store.launch
     if (!isNew || !from || performance.now() - from.at > 1500 || from.text !== m.text) return
     store.launch = null
+    if (!el.current) return
     const to = el.current.getBoundingClientRect()
     animate(el.current, [
       { transform: `translate(${from.rect.left - 15 - to.left}px, ${from.rect.top - 9 - to.top}px)`, backgroundColor: 'transparent' },
@@ -119,7 +121,8 @@ function Mine({ m, names, isNew }) {
     ], 640, ease.glide)
   }, [])
   return html`<div class=${'turn mine' + (isNew && !store.launch ? ' new' : '')} id=${m.id}>
-    <div class="bubble" ref=${el} title=${store.display.time ? time(m.created) : undefined}><${Markdown} text=${m.text} names=${names}/></div>
+    <${Files} list=${m.files}/>
+    ${(m.text || !m.files?.length) && html`<div class="bubble" ref=${el} title=${store.display.time ? time(m.created) : undefined}><${Markdown} text=${m.text} names=${names}/></div>`}
   </div>`
 }
 
@@ -180,6 +183,7 @@ function Theirs({ m, run, head, names, isNew, near }) {
     <div class="say">
       ${head && html`<div class="who"><b>${name(id)}</b>${run ? html`<span class="sr">${moodText[mood]}</span>` : store.display.time && html`<time>${time(m.created)}</time>`}</div>`}
       ${m?.card ? html`<${Card} m=${m} inChat=${true} near=${near}/>` : html`<${Stream} text=${text} live=${!!run} names=${names} fromStart=${isNew}/>`}
+      ${m?.files && html`<${Files} list=${m.files}/>`}
       ${run && activity && html`<div class=${'doing' + (blocked ? ' blocked' : '')}><${Roll} text=${activity}/></div>`}
       ${run ? html`<div class="turn-tools">
           ${text && html`<${CopyButton} text=${text} label="复制当前回复"/>`}
@@ -403,7 +407,18 @@ export function Chat({ c }) {
   const busy = chatStatus(c).working || store.state.runs.some(r => r.chatId === c.id && r.status === 'queued')
   // 空会话里输入框在中间，说了第一句话就滑到底部。
   const fresh = !c.lastSeq && !store.messages[c.id]?.length
-  return html`<section class=${'chat' + (fresh ? ' fresh' : '')}>
+  // 文件拖到聊天的任何地方都行。子元素之间移动也会触发离开，所以要数层数。
+  const [dropping, setDropping] = useState(false)
+  const depth = useRef(0)
+  const carries = e => [...e.dataTransfer?.types || []].includes('Files')
+  const drag = {
+    onDragEnter: e => { if (carries(e)) { e.preventDefault(); depth.current++; setDropping(true) } },
+    onDragOver: e => { if (carries(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } },
+    onDragLeave: e => { if (carries(e) && --depth.current <= 0) { depth.current = 0; setDropping(false) } },
+    onDrop: e => { if (carries(e)) { e.preventDefault(); depth.current = 0; setDropping(false); addFiles(c.id, e.dataTransfer.files) } },
+  }
+  return html`<section class=${'chat' + (fresh ? ' fresh' : '')} ...${drag}>
+    <${Presence}>${dropping && html`<div class="drop"><span><${Icon} name="clip" size=${22}/>松手就加进来</span></div>`}</${Presence}>
     <${Header} c=${c}/>
     <div class="stage">
       <div class=${'page ' + (store.dir < 0 ? 'from-top' : 'from-bottom')} key=${c.id}>

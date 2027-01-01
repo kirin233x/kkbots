@@ -91,6 +91,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 - list_tasks {}
 - ask_user {"question": "…", "options": ["可选项1", "可选项2"]}
 - remember {"text": "…"} 记到只属于你的记忆；forget {"text": "原文或其中一段"}
+- share_file {"path": "文件路径", "text": "一句说明，可省略"} 把做好的文件（图片、文档、表格、网页）发到聊天里给用户看
 - propose_common {"text": "…"} 提议一条所有成员都该知道的事，用户同意后才写入
 
 # 记忆和文件
@@ -131,7 +132,7 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 		var text string
 		switch m.Kind {
 		case model.Text:
-			text = m.Text
+			text = m.Text + c.listFiles(m.Files)
 		case model.Notice:
 			if m.Sender != model.SystemID { // bot 的记忆提示，不进任何人的上下文
 				continue

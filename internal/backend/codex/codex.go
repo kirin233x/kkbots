@@ -228,7 +228,11 @@ func (b *Backend) run(ctx context.Context, req backend.Request, obs backend.Obse
 		}
 	}
 
-	turn := map[string]any{"threadId": s.thread, "input": []any{map[string]any{"type": "text", "text": req.Prompt}}}
+	input := []any{map[string]any{"type": "text", "text": req.Prompt}}
+	for _, path := range req.Images {
+		input = append(input, map[string]any{"type": "localImage", "path": path})
+	}
+	turn := map[string]any{"threadId": s.thread, "input": input}
 	if req.Effort != "" {
 		turn["effort"] = req.Effort
 	}
