@@ -129,6 +129,12 @@ const phones = {
   async android() {
     const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8' })
     const app = 'com.kirin233x.kkbots'
+    // 点系统界面上的字：弹窗、通知。
+    const find = re => {
+      try { adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml') } catch { return }
+      for (const [, text, x1, y1, x2, y2] of adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/ text="([^"]*)"[^>]*? bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)) if (re.test(text)) return [(+x1 + +x2) >> 1, (+y1 + +y2) >> 1]
+    }
+    const tap = async re => { let at; await until('界面上的 ' + re, () => at = find(re), 30000); adb('shell', 'input', 'tap', ...at.map(String)) }
     adb('shell', 'pm', 'clear', app)
     adb('shell', 'pm', 'grant', app, 'android.permission.POST_NOTIFICATIONS')
     adb('shell', 'dumpsys', 'deviceidle', 'whitelist', '+' + app)
@@ -143,9 +149,9 @@ const phones = {
       // 从链接进来，要先问一声。
       bind: async link => {
         adb('shell', `am start -a android.intent.action.VIEW -d '${link}'`)
-        await d.wait({ text: '绑定' })
+        await until('先问一声', () => find(/^绑定$/), 30000)
         screen('ask')
-        await d.tap({ text: '绑定' })
+        await tap(/^绑定$/)
       },
       again: async () => {
         screen('home')
@@ -158,7 +164,7 @@ const phones = {
         adb('shell', 'cmd', 'statusbar', 'expand-notifications')
         await rest(2000)
         screen('notice')
-        await d.tap({ text: /推送/ })
+        await tap(/推送/)
         await p.waitForSelector('.k-permission')
         ok('点通知直接到那张卡片')
         screen('from-notice')

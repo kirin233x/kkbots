@@ -5,6 +5,8 @@ import "sync"
 
 // Keeper 记住现在是不是拦着。
 type Keeper struct {
+	Plugged bool // 只在插着电时拦
+
 	mu   sync.Mutex
 	stop func()
 }
@@ -15,7 +17,7 @@ func (k *Keeper) Set(on bool) {
 	defer k.mu.Unlock()
 	switch {
 	case on && k.stop == nil:
-		k.stop = hold()
+		k.stop = hold(k.Plugged)
 	case !on && k.stop != nil:
 		k.stop()
 		k.stop = nil

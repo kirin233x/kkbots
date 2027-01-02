@@ -9,7 +9,7 @@ bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
 go build -o "$bin/" golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
 rm -rf mobile/ios/Link.xcframework
-PATH="$bin:$PATH" gomobile bind -target=ios,iossimulator -iosversion 16.4 -ldflags="-s -w" -trimpath -o mobile/ios/Link.xcframework ./mobile/link
+PATH="$bin:$PATH" gomobile bind -target=ios,iossimulator -iosversion 17.0 -ldflags="-s -w" -trimpath -o mobile/ios/Link.xcframework ./mobile/link
 case "${1:-}" in
 lib) ;;
 ipa)

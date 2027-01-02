@@ -58,7 +58,8 @@ type Options struct {
 	API       http.Handler // 界面的接口，不用再查令牌
 	Assets    fs.FS        // 界面文件，手机会存一份
 	Subscribe func() (<-chan core.Event, func())
-	Addrs     []string // 二维码里写的地址，空着就自己找；测试和演示用
+	Awake     func(on bool) // 插着电时别睡，手机才连得上；可以为空
+	Addrs     []string      // 二维码里写的地址，空着就自己找；测试和演示用
 }
 
 // Host 是电脑这头。
@@ -84,6 +85,7 @@ type Host struct {
 // saved 存在 phones.json 里。钥匙单独放在 link.pem。
 type saved struct {
 	Port   int     `json:"port"`
+	Sleep  bool    `json:"sleep,omitempty"` // 用户说了不用一直醒着
 	Phones []Phone `json:"phones"`
 }
 
@@ -126,6 +128,7 @@ func Open(opt Options) (*Host, error) {
 	if len(h.file.Phones) > 0 {
 		h.mu.Lock()
 		err = h.listen()
+		h.keep()
 		h.mu.Unlock()
 	}
 	return h, err
@@ -144,11 +147,33 @@ func (h *Host) addrs() []string {
 
 func (h *Host) path(name string) string { return filepath.Join(h.opt.Dir, name) }
 
+// keep 绑着手机时，插着电就不让电脑睡。需要持有锁。
+func (h *Host) keep() {
+	if h.opt.Awake != nil {
+		h.opt.Awake(len(h.file.Phones) > 0 && !h.file.Sleep)
+	}
+}
+
+// StayAwake 打开或关掉「插着电时别睡」。
+func (h *Host) StayAwake(on bool) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.file.Sleep = !on
+	h.keep()
+	return h.save()
+}
+
+// Here 说用户正在用这台电脑。这会儿做完的事，手机就不用响了。
+func (h *Host) Here() { h.notes.here() }
+
 // Close 断开所有手机。
 func (h *Host) Close() {
 	h.stop()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.opt.Awake != nil {
+		h.opt.Awake(false)
+	}
 	if h.srv != nil {
 		_ = h.srv.Close()
 		h.srv = nil
@@ -310,13 +335,14 @@ type Status struct {
 	Phones []Phone `json:"phones"`
 	Paired string  `json:"paired"` // 刚用这个二维码绑上的那台
 	Live   bool    `json:"live"`   // 二维码还有效
+	Awake  bool    `json:"awake"`  // 插着电时别睡
 }
 
 // Status 列出手机。
 func (h *Host) Status() Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := Status{Phones: slices.Clone(h.file.Phones), Paired: h.paired, Live: h.code != "" && time.Now().Before(h.until)}
+	s := Status{Phones: slices.Clone(h.file.Phones), Paired: h.paired, Live: h.code != "" && time.Now().Before(h.until), Awake: !h.file.Sleep}
 	for i := range s.Phones {
 		for _, p := range h.conns {
 			s.Phones[i].Online = s.Phones[i].Online || p == s.Phones[i].Print
@@ -346,6 +372,7 @@ func (h *Host) Remove(id string) error {
 			_ = c.Close()
 		}
 	}
+	h.keep()
 	return nil // 端口先留着：它再来时要告诉它已经断开，不然它只知道连不上
 }
 
@@ -440,6 +467,7 @@ func (h *Host) pair(w http.ResponseWriter, r *http.Request, print string) {
 		return
 	}
 	h.paired = p.ID
+	h.keep()
 	reply(w, http.StatusOK, map[string]any{"ok": true, "note": h.notes.last()})
 }
 

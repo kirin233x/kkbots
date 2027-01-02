@@ -16,6 +16,8 @@ internal/core        另外：copies.go 副本和验收，files.go 附件，rout
 internal/change      留底、副本、差异、合并和退回（用 git 命令）
 internal/backend     后端接口；claude、codex、antigravity、dsh、demo（脚本假后端，测试和演示用）；acp（ACP 收发）和 gate（授权口）是几个后端共用的
 internal/web         界面接口（HTTP + 事件流）和静态页面；bot 命令行工具的接口也在这里；view.go 把 bot 做的网页关在沙箱里给用户看
+internal/link、remote、phone  手机应用：两头共用的、电脑这头、手机这头。见 MOBILE.md
+mobile               安卓和 iPhone 的薄壳，gomobile 入口
 internal/app         把引擎、后端、接口装起来，两种入口共用
 internal/awake        有活在做时不让电脑自动睡眠
 internal/voice       启动语音助手、转发它听到的字；助手本身是 mac/listen.swift
@@ -67,6 +69,7 @@ bot 在 shell 里运行 `"$KKBOTS_BIN" tool <名字> '<JSON>'`。应用每次叫
 | 引擎、点名、权限判断 | `go test ./...` | 脚本假后端 |
 | 端到端 | `KKBOTS_E2E=claude go test ./e2e/`（或 `codex`、`antigravity`、`dsh`） | 真的应用和后端程序，假模型 |
 | 界面走查 | `node e2e/ui/walk.js`（要装 playwright） | 演示模式，点一遍常见操作，页面报错也算失败 |
+| 手机走查 | `node e2e/phone/run.js web`（或 `android`、`ios`，要先开模拟器） | 演示模式的电脑，手机去绑定和使用它 |
 | 界面演示 | `KKBOTS_DEMO=1 go run . serve` | 脚本假后端，按关键词演各种情况 |
 
-CI（`.github/workflows/ci.yml`）在 Linux 上跑测试和端到端，在 macOS 上编出 `.app`、启动一次并截图。
+CI（`.github/workflows/ci.yml`）在 Linux 上跑测试和端到端，在 macOS 上编出 `.app`、启动一次并截图，在两种手机的模拟器里走一遍。

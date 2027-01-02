@@ -2,4 +2,4 @@
 
 package awake
 
-func hold() func() { return func() {} }
+func hold(bool) func() { return func() {} }

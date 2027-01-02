@@ -277,5 +277,12 @@ export function start() {
   const go = () => connect(onEvent, sync, online => { set({ online }); if (!online) checkBond() }).then(() => set({ lost: null }), e => { set({ lost: { retry: go }, online: false, ready: false, why: e.message }); checkBond() })
   go()
   document.addEventListener('visibilitychange', markRead)
+  // 正用着电脑时告诉应用一声，做完的事就不再让手机响。
+  let told = 0
+  for (const type of ['pointermove', 'keydown', 'wheel']) addEventListener(type, () => {
+    if (!store.phones || Date.now() - told < 20000) return
+    told = Date.now()
+    call('here').catch(() => {})
+  }, { passive: true })
   window.addEventListener('focus', markRead)
 }

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kirin233x/kkbots/internal/app"
+	"github.com/kirin233x/kkbots/internal/awake"
 	"github.com/kirin233x/kkbots/internal/remote"
 	"github.com/kirin233x/kkbots/internal/shellenv"
 	"github.com/kirin233x/kkbots/internal/web"
@@ -137,7 +138,7 @@ func phones(a *app.App) *remote.Host {
 	if v := os.Getenv("KKBOTS_PHONE_ADDRS"); v != "" { // 测试和演示时指定地址
 		addrs = strings.Split(v, ",")
 	}
-	h, err := remote.Open(remote.Options{Dir: a.DataDir, API: &web.UI{Core: a.Core, Assets: assets(), Phone: true}, Assets: assets(), Subscribe: a.Core.Subscribe, Addrs: addrs})
+	h, err := remote.Open(remote.Options{Dir: a.DataDir, API: &web.UI{Core: a.Core, Assets: assets(), Phone: true}, Assets: assets(), Subscribe: a.Core.Subscribe, Awake: (&awake.Keeper{Plugged: true}).Set, Addrs: addrs})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "手机连接不可用:", err)
 	}

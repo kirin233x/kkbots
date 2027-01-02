@@ -24,6 +24,7 @@ type notes struct {
 	list []link.Note
 	at   int64
 	wake chan struct{}
+	seen time.Time // 用户上次动这台电脑
 }
 
 // 编号从现在的时间开始，应用重启后也只增不减。
@@ -32,6 +33,10 @@ func (n *notes) start() { n.at, n.wake = time.Now().UnixMicro(), make(chan struc
 func (n *notes) add(x core.Notification) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	// 人就坐在电脑前，做完了他看得见。要他决定、出错了的还是说，他可能刚走开。
+	if x.Kind == "done" && time.Since(n.seen) < time.Minute {
+		return
+	}
 	n.at = max(n.at+1, time.Now().UnixMicro())
 	n.list = append(n.list, link.Note{ID: n.at, Kind: x.Kind, Title: x.Title, Body: x.Body, ChatID: x.ChatID, At: time.Now()})
 	if len(n.list) > notesMax {
@@ -39,6 +44,12 @@ func (n *notes) add(x core.Notification) {
 	}
 	close(n.wake)
 	n.wake = make(chan struct{})
+}
+
+func (n *notes) here() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.seen = time.Now()
 }
 
 func (n *notes) last() int64 {

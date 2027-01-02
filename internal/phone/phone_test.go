@@ -293,14 +293,19 @@ func TestNotes(t *testing.T) {
 	r.c.Listen()
 	r.events <- core.Event{Notify: &core.Notification{Kind: "decide", Title: "一"}}
 	wait(t, "第一条", func() bool { return r.e.got() == "decide一" })
+	// 人在电脑前时，做完的不用说，要他决定的还是说。
+	r.host.Here()
+	r.events <- core.Event{Notify: &core.Notification{Kind: "done", Title: "不说"}}
+	r.events <- core.Event{Notify: &core.Notification{Kind: "error", Title: "二"}}
+	wait(t, "只说第二条", func() bool { return r.e.got() == "decide一,error二" })
 	// 断线时攒着，连上补，不重复。
 	r.c.Quiet()
 	time.Sleep(100 * time.Millisecond)
-	r.events <- core.Event{Notify: &core.Notification{Kind: "done", Title: "二"}}
 	r.events <- core.Event{Notify: &core.Notification{Kind: "error", Title: "三"}}
+	r.events <- core.Event{Notify: &core.Notification{Kind: "decide", Title: "四"}}
 	r.c = New(r.c.dir, r.v, r.e)
 	r.c.Listen()
-	wait(t, "补上两条", func() bool { return r.e.got() == "decide一,done二,error三" })
+	wait(t, "补上两条", func() bool { return r.e.got() == "decide一,error二,error三,decide四" })
 }
 
 func TestMoved(t *testing.T) {

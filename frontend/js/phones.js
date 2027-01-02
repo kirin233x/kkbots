@@ -1,17 +1,19 @@
 // 电脑设置里的「手机」：扫码绑定、看绑了哪些、断开。
 import { html, useState, useEffect } from '../vendor/preact-htm.js'
 import { act, toast } from './store.js'
-import { Icon, confirm, time } from './ui.js'
+import { Icon, Toggle, confirm, time } from './ui.js'
 import { Presence } from './motion.js'
 
 export function Phones() {
   const [list, setList] = useState(null)
   const [code, setCode] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [awake, setAwake] = useState(true)
   const look = async () => {
     const s = await act('phones')
     if (!s) return
     setList(s.phones)
+    setAwake(s.awake)
     return s
   }
   useEffect(() => { look() }, [])
@@ -42,6 +44,7 @@ export function Phones() {
     </div>`}</${Presence}>
     ${!code && html`<div class="set"><span>绑定手机<small>在手机上派活、点头、看成果</small></span><button class="primary" disabled=${busy} onClick=${open}>显示二维码</button></div>`}
     ${list?.map(p => html`<div class="set" key=${p.id}><${Icon} name="phone" size=${20}/><span>${p.name}<small>${p.online ? '正连着' : `上次连上是 ${time(p.seen)}`}</small></span><button class="quiet" onClick=${() => remove(p)}>断开</button></div>`)}
+    ${list?.length > 0 && html`<div class="set"><span>插着电时别睡<small>电脑睡着了手机就连不上。合上盖子照样会睡</small></span><${Toggle} label="插着电时别睡" on=${awake} onChange=${yes => { setAwake(yes); act('stayAwake', { yes }) }}/></div>`}
     <p class="faint">只有绑定过的手机能连，数据在手机和电脑之间直接走，不经过别的服务器。手机上不能改 bot、工作目录、账号和授权。</p>
   </div>`
 }

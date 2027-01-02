@@ -115,7 +115,12 @@ func (u *UI) call(method string, in request) (any, error) {
 			return nil, err
 		}
 		return nil, u.Host.OpenFile(s.Path)
-	case "pairPhone", "stopPairing", "phones", "removePhone":
+	case "here":
+		if u.Phones != nil {
+			u.Phones.Here()
+		}
+		return nil, nil
+	case "pairPhone", "stopPairing", "phones", "removePhone", "stayAwake":
 		if u.Phones == nil {
 			return nil, errors.New("这里不能绑定手机")
 		}
@@ -125,6 +130,8 @@ func (u *UI) call(method string, in request) (any, error) {
 		case "stopPairing":
 			u.Phones.StopPairing()
 			return nil, nil
+		case "stayAwake":
+			return nil, u.Phones.StayAwake(in.Yes)
 		case "removePhone":
 			return nil, u.Phones.Remove(in.ID)
 		}
