@@ -324,6 +324,9 @@ func (c *Core) watch(b *batch, chat *model.Chat, q *model.Run, m *model.Message)
 			if !slices.Contains(q.Following, other.BotID) {
 				q.Following = append(slices.Clone(q.Following), other.BotID)
 			}
+			if other.Watcher != q.BotID {
+				other.WatchedAt = time.Now()
+			}
 			other.Watcher = q.BotID
 			b.put("run", other.ID, other)
 		}

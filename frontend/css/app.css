@@ -672,6 +672,78 @@ input.name:focus-visible, input.intro:focus-visible, input.bare:focus-visible, t
 .toast.ok .icon { color: var(--good); }
 .toast.error { color: var(--danger); }
 
+/* 群聊工作动态。收起时只占标题栏的一小段，不改变消息列高度。 */
+.top .title .roll { max-width: 100%; }
+.top:has(.work-summary) .title { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.work-summary, .work-body, .work-member { --signal: var(--accent-text); }
+:is(.work-summary, .work-body, .work-member):is(.idle, .watch) { --signal: var(--muted); }
+:is(.work-summary, .work-body, .work-member):is(.quiet, .wait) { --signal: var(--alert); }
+:is(.work-summary, .work-body, .work-member).error { --signal: var(--danger); }
+:is(.work-summary, .work-body, .work-member).done { --signal: var(--good); }
+.work-summary { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: 5px; max-width: 46%; padding: 0 8px 0 10px; font-size: var(--f1); border-radius: var(--r2); background: var(--tint); background: color-mix(in srgb, var(--signal) 9%, transparent); color: var(--signal); }
+.work-summary:hover:not(:disabled) { background: color-mix(in srgb, var(--signal) 15%, transparent); }
+.work-caption, .work-short { overflow: hidden; text-overflow: ellipsis; }
+.work-short { display: none; }
+.work-summary > svg { flex: none; }
+.work-summary > svg:last-child, .work-history button svg { transform: rotate(90deg); transition: transform var(--d2) var(--glide); }
+.work-summary[aria-expanded=true] > svg:last-child, .work-history button[aria-expanded=true] svg { transform: rotate(-90deg); }
+.work-wave { display: flex; align-items: center; gap: 2px; width: 14px; flex: none; }
+.work-wave i { background: currentColor; width: 2px; height: 7px; border-radius: 99px; animation: wave-level 1.1s ease-in-out alternate infinite; }
+.work-wave i:nth-child(2) { height: 14px; animation-delay: -.6s; }
+.work-wave i:nth-child(3) { height: 10px; animation-delay: -.3s; }
+.work-wave i:nth-child(4) { height: 6px; animation-delay: -.9s; }
+@keyframes wave-level { to { transform: scaleY(.45); } }
+.work-panel .top { color: var(--muted); gap: 8px; padding: 0 12px 0 16px; }
+.work-panel .top h2 { margin: 0; font-size: var(--f2); font-weight: 500; }
+.work-body { padding: 19px 24px 28px 16px; font-size: var(--f2); line-height: 1.6; overflow-wrap: anywhere; }
+.work-body h3, .work-note, .work-alert b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.work-body h3 { font-size: var(--f5); font-weight: 600; line-height: 1.45; margin: 0; }
+.work-time, .work-empty { color: var(--faint); font-size: var(--f1); margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.work-people { margin-top: 23px; display: grid; gap: 13px; }
+.work-member { position: relative; width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; display: grid; grid-template-columns: 30px minmax(0, 1fr); column-gap: 12px; height: auto; line-height: 1.55; text-align: left; white-space: normal; background: none; border-radius: var(--r2); font-weight: 400; }
+button.work-member:hover:not(:disabled) { background: var(--fill); }
+.work-member:not(:last-child)::after { position: absolute; content: ""; background: var(--line); width: var(--hair); left: 23px; top: 42px; bottom: -13px; }
+.work-member > :first-child { grid-area: 1 / 1 / 3 / 2; }
+.work-person, .work-state { display: flex; align-items: center; gap: 4px; }
+.work-person { min-height: 26px; justify-content: space-between; font-size: var(--f3); }
+.work-person b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-weight: 600; }
+.work-state { flex: none; color: var(--signal); font-size: var(--f1); font-weight: 500; }
+.work-state .mark { margin-top: 0; }
+.work-state .mark .arc { stroke: currentColor; }
+.work-note { grid-column: 2; color: var(--body); margin-top: 3px; }
+.work-alert { border-left: 2px solid var(--signal); color: var(--body); padding-left: 12px; margin: 20px 0 0; }
+.work-alert b { color: var(--signal); font-weight: 500; }
+.work-alert p { margin: 4px 0 0; font-size: var(--f1); }
+.work-alert button, .work-history button { display: flex; align-items: center; background: none; border-radius: var(--r1); padding: 0; }
+.work-alert button:hover:not(:disabled), .work-history button:hover:not(:disabled) { background: none; color: var(--accent-text); }
+.work-alert button { color: var(--accent-text); gap: 2px; margin-top: 4px; }
+.work-history { margin-top: 23px; border-top: var(--hair) solid var(--line); padding-top: 14px; }
+.work-history button { width: 100%; justify-content: space-between; color: var(--body); }
+.work-history ol { list-style: none; margin: 8px 0 0; padding: 0; }
+.work-history li { display: flex; gap: 10px; justify-content: space-between; position: relative; padding: 0 0 14px 24px; line-height: 19px; font-size: var(--f1); color: var(--muted); }
+.work-history li time { font-variant-numeric: tabular-nums; color: var(--faint); }
+.work-history li::before, .work-history li:not(:last-child)::after { position: absolute; content: ""; background: var(--edge); }
+.work-history li::before { top: 7px; left: 5px; width: 5px; height: 5px; border-radius: 50%; }
+.work-history li:not(:last-child)::after { top: 16px; left: 7px; width: var(--hair); bottom: -3px; background: var(--line); }
+.work-history li:first-child { font-size: var(--f2); color: var(--body); }
+.work-history li:first-child::before { background: var(--signal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 9%, transparent); }
+.work-history li:first-child time { font-size: var(--f1); }
+@media (max-width: 760px) {
+  .work-panel .panel-in { max-width: calc(100vw - 16px); }
+  .work-panel .top, body.phone .work-panel .top { padding-left: 20px; }
+  .work-body { padding: 14px 20px 24px; }
+  body.phone .work-panel .panel-in { max-width: none; }
+}
+@media (max-width: 520px) {
+  .work-summary { padding: 0 7px; height: 32px; margin-left: 2px; max-width: 28vw; gap: 4px; }
+  .work-summary > svg:last-child, .work-summary .work-caption { display: none; }
+  .work-summary .work-short { display: block; }
+}
+@media (max-width: 380px) {
+  .work-summary .work-short { display: none; }
+}
+
+
 /* ---- 窄窗口 ---- */
 @media (max-width: 760px) {
   .panel { position: fixed; top: 8px; right: 8px; bottom: 8px; z-index: 15; background: var(--pop); border-radius: var(--r3); box-shadow: var(--high); animation: panel-in .5s var(--glide); --eye: var(--pop); }

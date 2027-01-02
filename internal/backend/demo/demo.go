@@ -227,6 +227,8 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 		return d.say(ctx, obs, "<memory>\n"+strings.Join(append(keep, "- 用户习惯先看结论，再看细节"), "\n")+"\n</memory>")
 	case strings.Contains(req.Prompt, "都有结果了"):
 		return d.say(ctx, obs, "汇总一下：\n\n- **开发**：改好了，在等你验收\n- **助理**：资料整理完了\n\n验收通过就算收工。")
+	case strings.Contains(req.Prompt, "用户请求跟进已有工作。应用已安排回报"):
+		return d.say(ctx, obs, "好，我会跟进这件事，有结果就告诉你。")
 	case strings.Contains(req.Prompt, "简短汇报进展"):
 		return d.say(ctx, obs, "跟进到了：那边已经有结果，你看一下。")
 	case strings.Contains(req.Prompt, "用户回答"):

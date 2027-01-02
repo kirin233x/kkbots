@@ -251,6 +251,7 @@ const (
 type Run struct {
 	Following []string  `json:"following,omitempty"` // 本次追问要跟进的执行者
 	Watcher   string    `json:"watcher,omitempty"`
+	WatchedAt time.Time `json:"watchedAt,omitzero"`
 	ID        string    `json:"id"`
 	BotID     string    `json:"botId"`
 	ChatID    string    `json:"chatId"`

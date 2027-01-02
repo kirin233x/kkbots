@@ -151,6 +151,9 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		if in.Note != "" {
 			previous := t.Note
 			t.Note = clip(strings.TrimSpace(in.Note), 500)
+			if t.ID == r.TaskID && t.Note != previous && t.Note != "" {
+				a.progress("更新进度")
+			}
 			if r.Watcher != "" && chat.Leader == r.Watcher && t.ID == r.TaskID && t.Note != previous && t.Note != "" && in.Status == "doing" {
 				c.wake(b, bot.ID, &model.Run{BotID: r.Watcher, ChatID: chat.ID, RootID: r.RootID, Kind: model.ReportRun, Note: fmt.Sprintf("任务 #%d 有新进展，请根据本群状态简短同步给用户，不再派活。", t.Num)})
 			}

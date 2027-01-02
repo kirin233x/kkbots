@@ -40,6 +40,8 @@ type active struct {
 	parts  []string
 	follow chan backend.Followup
 	dirty  bool
+	group  bool
+	steps  []ActivityStep
 	doing  string
 	seq    int64 // 这次带给 bot 的最后一条消息
 
@@ -90,6 +92,7 @@ func (a *active) nothing() bool {
 
 func (a *active) liveStream() Stream {
 	s := a.stream()
+	s.Steps = slices.Clone(a.steps)
 	if a.taskID == "" {
 		s.Text = ""
 	}
@@ -297,6 +300,7 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	ctx, cancel := context.WithCancelCause(context.Background())
 	a := &active{follow: make(chan backend.Followup, 16), runID: r.ID, chatID: r.ChatID, botID: r.BotID, taskID: r.TaskID, cancel: cancel, token: newID("") + newID(""),
 		touched: map[string]bool{}, woke: map[string]bool{}, before: r.Before, dir: bot.Workdir}
+	a.group = chat.Kind == model.Group
 	for _, id := range r.Following {
 		a.woke[id] = true
 	}
@@ -449,6 +453,9 @@ func (o *observer) Delta(text string) {
 	defer o.c.mu.Unlock()
 	o.a.doing = ""
 	o.a.text.WriteString(text)
+	if text != "" {
+		o.a.progress("回复")
+	}
 	o.a.dirty = true
 }
 
@@ -467,7 +474,14 @@ func (o *observer) Reset() {
 	})
 }
 
-func (o *observer) Log(line string) { o.c.log(o.a.runID, line) }
+func (o *observer) Log(line string) {
+	if strings.HasPrefix(line, "结果 ") {
+		o.c.mu.Lock()
+		o.a.progress("收到工具结果")
+		o.c.mu.Unlock()
+	}
+	o.c.log(o.a.runID, line)
+}
 
 func (o *observer) env() policy.Env {
 	return policy.Env{Workdir: o.bot.Workdir, Origin: o.a.origin, DataDir: o.c.opt.DataDir, BotDir: o.c.botDir(o.bot.ID), Home: homeOf(o.c.opt.BaseEnv), Temp: tempOf(o.c.opt.BaseEnv), ToolBin: o.c.opt.ToolBin}
@@ -508,6 +522,11 @@ func (o *observer) Check(call policy.Call) policy.Verdict {
 	}
 	_ = o.c.do(func(b *batch) error {
 		o.a.doing, o.a.dirty = o.short(policy.Describe(call)), true
+		if v.Action == policy.Allow {
+			o.a.progress(toolAction(line))
+		} else if v.Action == policy.Deny {
+			o.a.progress("操作被拒绝")
+		}
 		if v.Action == policy.Allow && v.Mutates && !call.Hold {
 			o.c.markChanged(b, o.a.runID)
 		}
@@ -567,6 +586,7 @@ func (o *observer) Confirm(ctx context.Context, call policy.Call, v policy.Verdi
 		m.Card.Always = always(v.Asks)
 		c.pending[id], c.asks[id] = ch, &asking{dir, v.Asks}
 		o.a.waiting++
+		o.a.progress("请求授权")
 		if t := c.tasks[o.a.taskID]; t != nil {
 			c.setStatus(b, t, model.Waiting)
 		}
@@ -587,6 +607,12 @@ func (o *observer) Confirm(ctx context.Context, call policy.Call, v policy.Verdi
 		delete(c.asks, id)
 		c.closeCard(b, id, model.CardExpired, "") // 还没回答就结束了
 		o.a.waiting--
+		if d.ok {
+			o.a.progress("已获授权")
+			o.a.progress(toolAction(policy.Describe(call)))
+		} else if context.Cause(o.ctx) == nil && ctx.Err() == nil {
+			o.a.progress("操作被拒绝")
+		}
 		if t := c.tasks[o.a.taskID]; t != nil && c.active[o.a.runID] == o.a && o.a.waiting == 0 && t.Status == model.Waiting && context.Cause(o.ctx) == nil {
 			c.setStatus(b, t, model.Doing)
 		}
@@ -682,6 +708,7 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 			c.succeed(b, a, r, t, res)
 			c.unheard(b, a, t)
 		}
+		c.recordEnd(r, a)
 		if boss := r.Watcher; boss != "" && cause == nil && c.bots[boss] != nil && c.chats[r.ChatID] != nil && c.chats[r.ChatID].Leader == boss && (t == nil || t.Creator != boss) {
 			note := c.botName(r.BotID) + " 这轮已有回复。请根据最新群消息简短汇报进展，未验收的不要说完成，不要重复派活。"
 			if err != nil {

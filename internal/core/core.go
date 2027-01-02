@@ -47,13 +47,14 @@ type Notification struct {
 
 // Stream 是一个 bot 正在打的字。
 type Stream struct {
-	RunID    string `json:"runId"`
-	ChatID   string `json:"chatId"`
-	BotID    string `json:"botId"`
-	TaskID   string `json:"taskId,omitempty"`
-	Text     string `json:"text"`
-	Activity string `json:"activity"`
-	MsgID    string `json:"msgId,omitempty"` // 正在写的是哪条消息，Text 是它的内容
+	Steps    []ActivityStep `json:"steps,omitempty"`
+	RunID    string         `json:"runId"`
+	ChatID   string         `json:"chatId"`
+	BotID    string         `json:"botId"`
+	TaskID   string         `json:"taskId,omitempty"`
+	Text     string         `json:"text"`
+	Activity string         `json:"activity"`
+	MsgID    string         `json:"msgId,omitempty"` // 正在写的是哪条消息，Text 是它的内容
 }
 
 // Event 推给界面。
@@ -67,6 +68,7 @@ type Event struct {
 
 // PendingCard 是一张等用户处理的卡片。
 type PendingCard struct {
+	Seq    int64             `json:"seq,omitempty"`
 	ID     string            `json:"id"` // 消息 id
 	ChatID string            `json:"chatId"`
 	Kind   model.MessageKind `json:"kind"`
@@ -80,6 +82,7 @@ type PendingCard struct {
 
 // State 是界面需要的全部状态（不含消息和日志）。
 type State struct {
+	Recent   []RunEnd                 `json:"recent,omitempty"`
 	Bots     []model.Bot              `json:"bots"`
 	Chats    []model.Chat             `json:"chats"`
 	Tasks    []model.Task             `json:"tasks"`
@@ -124,6 +127,7 @@ type Core struct {
 	sessions map[string]*session
 	settings model.Settings
 	active   map[string]*active
+	recent   []RunEnd
 	pending  map[string]chan decision // 授权卡片
 	merging  map[string]bool          // 正在合并或退回的任务
 	files    map[string]*savedFile
@@ -202,6 +206,17 @@ func Open(opt Options) (*Core, error) {
 	}
 	for _, r := range c.runs {
 		c.order = max(c.order, r.Order)
+	}
+	// 早先的待办卡没有消息序号。升级后从工作动态跳到旧卡片时也要能补齐历史。
+	for _, card := range c.cards {
+		if card.Seq == 0 {
+			if m, err := st.Message(card.ID); err == nil {
+				card.Seq = m.Seq
+				if card.At.IsZero() {
+					card.At = m.Created
+				}
+			}
+		}
 	}
 	c.locate()
 	if len(c.bots) == 0 && len(c.chats) == 0 {
@@ -411,6 +426,9 @@ func (c *Core) commit(b *batch) error {
 			if err := tx.AddMessage(m); err != nil {
 				return err
 			}
+			if card := c.cards[m.ID]; card != nil {
+				card.Seq = m.Seq
+			}
 			if ch := c.chats[m.ChatID]; ch != nil {
 				ch.LastSeq, ch.LastAt, ch.Preview = m.Seq, m.Created, c.preview(m)
 				if m.Sender == model.UserID {
@@ -574,6 +592,11 @@ func (c *Core) snapshot() State {
 	for _, v := range c.runs {
 		if v.Status == model.Queued || v.Status == model.Running || v.Status == model.Held {
 			s.Runs = append(s.Runs, *v)
+		}
+	}
+	for _, v := range c.recent {
+		if c.runs[v.ID] != nil && c.chats[v.ChatID] != nil && c.bots[v.BotID] != nil && time.Since(v.Ended) < 2*time.Minute {
+			s.Recent = append(s.Recent, v)
 		}
 	}
 	for _, v := range c.cardList() {

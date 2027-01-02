@@ -1,4 +1,4 @@
-// 右侧面板：任务和详情。
+// 右侧面板：工作动态、任务和详情。
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
 import { store, set, act, bot, name, toast } from './store.js'
 import { brainText, useCatalog } from './brain.js'
@@ -9,6 +9,7 @@ import { Reply } from './cards.js'
 import { Changed, approve, discard, reject, rejectWith } from './changes.js'
 import { AddRoutine, Routines } from './routines.js'
 import { Mark, liveRun, taskState } from './status.js'
+import { ActivityPanel } from './activity-view.js'
 import { Markdown } from './markdown.js'
 
 function Task({ t, open, onToggle }) {
@@ -173,7 +174,9 @@ function Info({ c }) {
       <${Avatar} id=${id} size=${34} mood=${moodOf(id)} live=${true} watch=${true}/>
       <span><b>${bot(id).name}</b><small>${id === c.leader ? '牵头 · ' : ''}${bot(id).intro}</small></span>
     </button>`)}
-    <div class="links"><button onClick=${() => set({ modal: { type: 'works', chatId: c.id } })}>这里的成果<${Icon} name="right" size=${14}/></button>
+    <div class="links">
+      <button onClick=${() => set({ panel: 'activity' })}>工作动态<${Icon} name="right" size=${14}/></button>
+      <button onClick=${() => set({ modal: { type: 'works', chatId: c.id } })}>这里的成果<${Icon} name="right" size=${14}/></button>
       ${!store.phone && html`<button disabled=${!c.lastSeq} onClick=${clearHistory}>清空聊天记录<${Icon} name="right" size=${14}/></button>`}
     </div>
     ${!store.phone && html`<div class="actions"><button onClick=${() => set({ modal: { type: 'group', id: c.parent || c.id } })}>编辑群聊</button>${!c.parent && html`<button class="quiet" onClick=${remove}>解散</button>`}</div>
@@ -183,6 +186,7 @@ function Info({ c }) {
 }
 
 export function Panel({ c, kind }) {
+  if (kind === 'activity' && c.kind === 'group') return html`<${ActivityPanel} c=${c} key=${c.id}/>`
   return html`<aside class="panel"><div class="panel-in">
     <header class="top">
       <${Segments} label="面板" value=${kind} options=${[['tasks', '任务'], ['info', '详情']]} onChange=${panel => set({ panel })}/>

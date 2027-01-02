@@ -214,6 +214,7 @@ func (c *Core) ClearGroupHistory(id string, lastSeq int64) error {
 				b.del("session", key)
 			}
 		}
+		c.recent = slices.DeleteFunc(c.recent, func(v RunEnd) bool { return v.ChatID == id })
 		b.wipe = append(b.wipe, id)
 		ch.ClearedSeq = lastSeq
 		ch.LastSeq, ch.ReadSeq, ch.Preview, ch.LastAt = 0, 0, "", ch.Created

@@ -10,6 +10,7 @@ import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { brainText, useCatalog } from './brain.js'
 import { Files, addFiles } from './files.js'
 import { QuotaTag } from './accounts.js'
+import { ActivityButton } from './activity-view.js'
 import { goBack } from './phone.js'
 import { StateTag, dispatchOf, doing, taskState } from './status.js'
 
@@ -23,6 +24,7 @@ function Header({ c }) {
     <${Unfold}/>
     ${root ? html`<button class="title from" title=${'回到' + root.name} onClick=${() => select(root.id)}>${root.name}</button><span class="slash">/</span><button class="title" title=${c.name + '\n点一下改名'} onClick=${() => renameTopic(c)}><${Roll} text=${c.name}/></button>`
       : html`<button class="title" title="详情" onClick=${() => toggle('info')}><${Roll} text=${c.name}/></button>`}
+    ${c.kind === 'group' && html`<${ActivityButton} c=${c}/>`}
     ${b && html`<button class="brain-tag" title="换模型和思考强度" onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'profile' } })}>${brainText(b, true)}</button>`}
     <span class="spacer"></span>
     <${QuotaTag} ids=${c.members}/>
@@ -233,15 +235,10 @@ function Theirs({ m, head, names, isNew, near, last, quote }) {
   </div>`
 }
 
-// Busy 是聊天最下面那一行：谁在忙、在做什么。还没开口的只在这里，不占聊天的位置。
+// 私聊在底部显示具体操作。群聊统一在顶部和工作动态里展示。
 function Busy({ c, runs }) {
   const by = new Map()
-  // 群聊只显示可查看的具体活动。先过滤，避免追问时的占位状态盖掉手上的工作。
   for (const r of runs) {
-    if (c.kind === 'group') {
-      const activity = doing(r)
-      if (r.status !== 'running' || !activity || activity === '在想' || activity === '在看你的消息') continue
-    }
     by.set(r.botId, [...by.get(r.botId) || [], r])
   }
   const list = [...by].map(([id, mine]) => {
@@ -255,7 +252,6 @@ function Busy({ c, runs }) {
     const now = doing(run)
     const task = run.taskId && store.state.tasks.find(t => t.id === run.taskId)
     const text = mood === 'wait' ? '等你点头'
-      : c.kind === 'group' ? now
       : side ? '在看你的消息' : run.status !== 'running' ? '排队中'
       : more ? (mine.some(r => r.asks && r.kind === 'chat') ? '做完手上这一步，就加上你刚说的' : '新消息收到了，做完这一步就看')
       : now || (run.greet && !spoke(c.id, run.id) ? '在看你的消息' : '在想')
@@ -457,7 +453,7 @@ function Messages({ c }) {
       <div class="column" ref=${column} role="log" aria-label="消息">
         ${store.more[c.id] && html`<button class="earlier" onClick=${earlier}>更早的消息</button>`}
         ${rows.map(r => r.sheet ? html`<${Dispatch} key=${r.key} items=${r.sheet.items} head=${r.head} isNew=${r.isNew} chatId=${c.id}/>` : r)}
-        <${Busy} c=${c} runs=${busy}/>
+        ${c.kind === 'dm' && html`<${Busy} c=${c} runs=${busy}/>`}
       </div>
     </div>
     <${Presence}>${below && html`<button class="to-bottom" aria-label="回到最新" title="回到最新" onClick=${() => { stick.current = true; follow() }}><${Icon} name="down" size=${16}/></button>`}</${Presence}>

@@ -25,7 +25,7 @@ export const store = {
   voiceStat: null,        // 桌面版语音输入在这台机器上的状态
   streams: {},  // runId -> 正在打的字
   chat: saved('chat'),
-  panel: saved('panel'), // null | 'tasks' | 'info'
+  panel: saved('panel'), // null | 'tasks' | 'info' | 'activity'（临时）
   view: 'chat',          // 'chat' | 'inbox'
   folded: saved('folded') || false, // 侧栏收起
   dir: 1,                // 上次切换会话是往下还是往上，决定进场方向
@@ -66,10 +66,11 @@ export function useStore() {
 }
 
 export function set(patch) {
+  if (store.panel === 'activity' && 'chat' in patch && patch.chat !== store.chat && !('panel' in patch)) store.panel = null
   Object.assign(store, patch)
   if ('display' in patch) save('display', patch.display)
   if ('chat' in patch) save('chat', patch.chat)
-  if ('panel' in patch) save('panel', patch.panel)
+  if ('panel' in patch) save('panel', patch.panel === 'activity' ? null : patch.panel)
   if ('folded' in patch) save('folded', patch.folded)
   // 弹窗要马上画出来，不然紧跟着打的字会丢。
   if (patch.modal || patch.create || patch.confirm || patch.menu) listeners.forEach(f => f())
@@ -251,6 +252,7 @@ function applyState(state) {
   for (const id of Object.keys(store.messages)) if (!state.chats.some(c => c.id === id)) delete store.messages[id]
   if (!state.chats.some(c => c.id === store.chat)) {
     const first = state.chats.find(c => c.kind === 'group') || state.chats[0]
+    if (store.panel === 'activity') store.panel = null
     store.chat = first?.id || null
     if (store.chat) load(store.chat)
   }
