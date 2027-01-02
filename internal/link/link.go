@@ -105,6 +105,9 @@ func ParseInvite(s string) (Invite, error) {
 	}
 	q := u.Query()
 	i := Invite{Name: q.Get("n"), Print: q.Get("k"), Code: q.Get("c")}
+	if q.Get("v") == "" || q.Get("c") == "" || q.Get("k") == "" {
+		return Invite{}, errors.New("链接不完整，重新复制一次")
+	}
 	if q.Get("v") != "1" {
 		return Invite{}, errors.New("电脑和手机的版本对不上，都更新一下再试")
 	}

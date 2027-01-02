@@ -86,8 +86,16 @@ final class Walk: XCTestCase {
         web.buttons["没法扫码，粘贴链接"].tap()
         let field = web.textFields["绑定链接"]
         wait(field, "粘贴链接的框")
-        field.tap()
-        field.typeText(link)
+        // 机器慢时一口气打长串会丢字，分段打，打完核对。
+        for _ in 0 ..< 3 {
+            field.tap()
+            if let old = field.value as? String, !old.isEmpty, old.hasPrefix("kkbots://pair?a") { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 4)) }
+            for i in stride(from: 0, to: link.count, by: 16) {
+                field.typeText(String(link.dropFirst(i).prefix(16)))
+            }
+            if field.value as? String == link { break }
+        }
+        XCTAssertEqual(field.value as? String, link, "链接没打全")
         web.buttons["绑定"].tap()
         sleep(3)
         allowSystem()

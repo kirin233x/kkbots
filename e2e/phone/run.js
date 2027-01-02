@@ -356,7 +356,7 @@ const phones = {
       try { console.log('  推送：' + sim('push', 'booted', 'com.kirin233x.kkbots', file).trim()) } catch (e) { ok('推送没进模拟器：' + e.message, false) }
       setTimeout(() => { try { sim('io', 'booted', 'screenshot', path.join(shots, 'ios-pushed.png')) } catch {} }, 2500)
     }, 500)
-    const code = await new Promise(r => spawn('xcodebuild', ['test-without-building', ...project, '-test-timeouts-enabled', 'YES', '-maximum-test-execution-time-allowance', '480'],
+    const code = await new Promise(r => spawn('xcodebuild', ['test-without-building', ...project, '-test-timeouts-enabled', 'YES', '-maximum-test-execution-time-allowance', '1500'],
       { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_KKBOTS_LINK: link, TEST_RUNNER_KKBOTS_SHOTS: shots, TEST_RUNNER_KKBOTS_PROBE: path.join(shots, 'feel.txt') } }).on('exit', r))
     clearInterval(timer)
     ok('iPhone 模拟器里走完一遍', code === 0)
