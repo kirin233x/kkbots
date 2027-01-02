@@ -277,7 +277,8 @@ func TestNeeds(t *testing.T) {
 		{"git push -f", "git push --force", true}, {"git push -f", "git push", false},
 		{"git push", "git push && sudo reboot", false}, {"git push", "git push; rm ~/Desktop/a/b", false},
 		{"rm /x/y/a", "rm /x/y/b", true}, {"rm /x/y/a", "rm -rf /x/y/c/d", true}, {"rm /x/y/a", "rm -rf /x/y", false}, {"rm /x/y/a", "rm /x/z", false}, {"rm /x/y/a", "rm /x/y/b /x/z/c", false}, {"rm /x/y/*", "rm /x/y/a", true},
-		{"rm ~/note.txt", "rm ~/other.txt", false}, {"rm ~/note.txt", "rm ~/note.txt", true}, {"rm /etc/hosts", "rm /etc/passwd", false}, {"rm /w/other", "rm /w/b", false}, {"rm ~/Downloads/a", "rm ~/Downloads/b", true},
+		{"rm ~/note.txt", "rm ~/other.txt", false}, {"rm ~/note.txt", "rm ~/note.txt", true}, {"rm /etc/hosts", "rm /etc/passwd", false}, {"rm /private/etc/hosts", "rm /private/etc/passwd", false}, {"rm /usr/local/bin/a", "rm /usr/local/bin/b", false}, {"rm /etc/hosts", "rm /etc/hosts", true},
+		{"rm /Volumes/Disk/a", "rm /Volumes/Disk/b", false}, {"rm /Volumes/Disk/old/a", "rm /Volumes/Disk/old/b", true}, {"rm ~/.ssh/a", "rm ~/.ssh/b", false}, {"rm ~/Library/a", "rm ~/Library/b", false}, {"rm ~/Library/Caches/x/a", "rm ~/Library/Caches/x/b", true}, {"rm /w/other", "rm /w/b", false}, {"rm ~/Downloads/a", "rm ~/Downloads/b", true},
 		{"rm $X", "rm $X", false}, {"ls | xargs rm", "ls | xargs rm", false},
 		{"sudo brew services restart x", "sudo brew services restart x", true}, {"sudo ls", "sudo rm x", false},
 	} {

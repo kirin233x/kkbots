@@ -341,10 +341,36 @@ func (e Env) deletion(word, cwd string) Need {
 			return Need{CatDelete, "at:" + p, "删 " + e.short(p)}
 		}
 	}
-	if filepath.Dir(dir) == dir || filepath.Dir(filepath.Dir(dir)) == filepath.Dir(dir) { // / 和 /etc 这种
+	if e.vital(dir) {
 		return Need{CatDelete, "at:" + p, "删 " + e.short(p)}
 	}
 	return Need{CatDelete, "dir:" + dir, "删 " + e.short(dir) + " 里的东西"}
+}
+
+// vital 认出不能整个放行的文件夹：盘根和它下面一层、系统目录、外接硬盘的根、家目录里的 Library 和隐藏文件夹。
+func (e Env) vital(dir string) bool {
+	d := filepath.ToSlash(dir)
+	d = strings.TrimPrefix(d, filepath.ToSlash(filepath.VolumeName(dir)))
+	if r := strings.TrimPrefix(d, "/private/"); r != d { // macOS 的 /etc、/var 其实在 /private 里
+		d = "/" + r
+	}
+	parts := strings.FieldsFunc(d, func(r rune) bool { return r == '/' })
+	if len(parts) < 2 {
+		return true
+	}
+	switch strings.ToLower(parts[0]) {
+	case "etc", "usr", "bin", "sbin", "lib", "boot", "dev", "var", "library", "system", "applications", "windows", "program files", "program files (x86)", "programdata":
+		return true
+	case "volumes", "mnt":
+		return len(parts) == 2
+	case "media":
+		return len(parts) <= 3
+	}
+	if e.Home == "" {
+		return false
+	}
+	r, err := filepath.Rel(realPath(filepath.Clean(e.Home)), dir)
+	return err == nil && !strings.Contains(filepath.ToSlash(r), "/") && (r == "Library" || strings.HasPrefix(r, ".") && r != "..")
 }
 
 func (e Env) short(p string) string {
