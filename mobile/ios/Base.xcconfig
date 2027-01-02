@@ -1,0 +1,6 @@
+// 装到自己手机上的设置。自己的改动写在 Local.xcconfig（不进仓库），scripts/build-ios.sh push 会生成。
+KKBOTS_BUNDLE_ID = com.kirin233x.kkbots
+KKBOTS_ENTITLEMENTS =
+#include? "Local.xcconfig"
+PRODUCT_BUNDLE_IDENTIFIER = $(KKBOTS_BUNDLE_ID)
+CODE_SIGN_ENTITLEMENTS = $(KKBOTS_ENTITLEMENTS)

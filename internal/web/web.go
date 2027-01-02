@@ -120,7 +120,7 @@ func (u *UI) call(method string, in request) (any, error) {
 			u.Phones.Here()
 		}
 		return nil, nil
-	case "pairPhone", "stopPairing", "phones", "removePhone", "stayAwake":
+	case "pairPhone", "stopPairing", "phones", "removePhone", "stayAwake", "savePush", "dropPush", "testPush":
 		if u.Phones == nil {
 			return nil, errors.New("这里不能绑定手机")
 		}
@@ -130,6 +130,12 @@ func (u *UI) call(method string, in request) (any, error) {
 		case "stopPairing":
 			u.Phones.StopPairing()
 			return nil, nil
+		case "savePush": // text 是密钥，只存进文件，不回显
+			return nil, u.Phones.SavePush(in.Text, in.Name, in.Title, in.Yes)
+		case "dropPush":
+			return nil, u.Phones.DropPush()
+		case "testPush":
+			return nil, u.Phones.TestPush()
 		case "stayAwake":
 			return nil, u.Phones.StayAwake(in.Yes)
 		case "removePhone":

@@ -30,6 +30,7 @@ import (
 
 	"rsc.io/qr"
 
+	"github.com/kirin233x/kkbots/internal/apns"
 	"github.com/kirin233x/kkbots/internal/core"
 	"github.com/kirin233x/kkbots/internal/link"
 )
@@ -49,7 +50,10 @@ type Phone struct {
 	Print    string    `json:"print"`    // 它公钥的指纹
 	Added    time.Time `json:"added"`
 	Seen     time.Time `json:"seen"`
-	Online   bool      `json:"online"` // 现在连着
+	Online   bool      `json:"online"`          // 现在连着
+	Token    string    `json:"token,omitempty"` // 苹果给它的推送编号
+	Topic    string    `json:"topic,omitempty"` // 手机上那个应用的标识符
+	Apple    string    `json:"apple,omitempty"` // 上次推通的苹果入口
 }
 
 // Options 是开一个要的东西。
@@ -59,6 +63,7 @@ type Options struct {
 	Assets    fs.FS        // 界面文件，手机会存一份
 	Subscribe func() (<-chan core.Event, func())
 	Awake     func(on bool) // 插着电时别睡，手机才连得上；可以为空
+	Apple     []string      // 苹果推送的入口，空着就用真的；测试用
 	Addrs     []string      // 二维码里写的地址，空着就自己找；测试和演示用
 }
 
@@ -80,12 +85,16 @@ type Host struct {
 	conns  map[net.Conn]string
 	notes  notes
 	stop   func()
+
+	apns    *apns.Client
+	problem string // 上次推送没成的原因
 }
 
 // saved 存在 phones.json 里。钥匙单独放在 link.pem。
 type saved struct {
 	Port   int     `json:"port"`
 	Sleep  bool    `json:"sleep,omitempty"` // 用户说了不用一直醒着
+	Push   push    `json:"push,omitzero"`
 	Phones []Phone `json:"phones"`
 }
 
@@ -104,6 +113,7 @@ func Open(opt Options) (*Host, error) {
 	if h.ui, h.hash, err = pack(opt.Assets); err != nil {
 		return nil, err
 	}
+	h.loadPush()
 	events, cancel := opt.Subscribe()
 	done := make(chan struct{})
 	h.stop = func() { close(done) }
@@ -119,8 +129,11 @@ func Open(opt Options) (*Host, error) {
 					events, cancel = opt.Subscribe()
 					continue
 				}
-				if e.Notify != nil {
-					h.notes.add(*e.Notify)
+				if e.Notify == nil {
+					continue
+				}
+				if n, ok := h.notes.add(*e.Notify); ok {
+					go func() { _ = h.send(n) }()
 				}
 			}
 		}
@@ -336,14 +349,16 @@ type Status struct {
 	Paired string  `json:"paired"` // 刚用这个二维码绑上的那台
 	Live   bool    `json:"live"`   // 二维码还有效
 	Awake  bool    `json:"awake"`  // 插着电时别睡
+	Push   Push    `json:"push"`
 }
 
 // Status 列出手机。
 func (h *Host) Status() Status {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s := Status{Phones: slices.Clone(h.file.Phones), Paired: h.paired, Live: h.code != "" && time.Now().Before(h.until), Awake: !h.file.Sleep}
+	s := Status{Phones: slices.Clone(h.file.Phones), Paired: h.paired, Live: h.code != "" && time.Now().Before(h.until), Awake: !h.file.Sleep, Push: h.pushStatus()}
 	for i := range s.Phones {
+		s.Phones[i].Token = "" // 界面用不着
 		for _, p := range h.conns {
 			s.Phones[i].Online = s.Phones[i].Online || p == s.Phones[i].Print
 		}
@@ -389,12 +404,14 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 	switch p := r.URL.Path; {
 	case p == "/link/hello":
 		h.mu.Lock()
-		list := h.addrs()
+		list, push := h.addrs(), h.apns != nil
 		h.mu.Unlock()
-		reply(w, http.StatusOK, link.Hello{Addrs: list, UI: h.hash})
+		reply(w, http.StatusOK, link.Hello{Addrs: list, UI: h.hash, Push: push})
 	case p == "/link/ui":
 		w.Header().Set("content-type", "application/zip")
 		_, _ = w.Write(h.ui)
+	case p == "/link/push" && r.Method == http.MethodPost:
+		h.register(w, r, print)
 	case p == "/link/notes":
 		h.notes.serve(w, r)
 	case strings.HasPrefix(p, "/api/"):

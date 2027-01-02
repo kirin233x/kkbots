@@ -12,7 +12,7 @@ var Allowed = set(
 
 // Denied 是只能在电脑上做的。
 var Denied = set(
-	"allowAlways", "removeAllow", "saveSettings", "pairPhone", "stopPairing", "phones", "removePhone", "stayAwake", "here",
+	"allowAlways", "removeAllow", "saveSettings", "pairPhone", "stopPairing", "phones", "removePhone", "stayAwake", "savePush", "dropPush", "testPush", "here",
 	"createBot", "updateBot", "deleteBot", "inspectBot", "importBot", "exportBot", "templates", "saveBotFile", "saveCommon",
 	"saveGroup", "deleteGroup", "deleteChat", "saveFolder", "deleteFolder",
 	"saveSkill", "deleteSkill", "shareSkill", "setLook", "tidy", "undoTidy",

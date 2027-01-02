@@ -123,6 +123,7 @@ func ParseInvite(s string) (Invite, error) {
 type Hello struct {
 	Addrs []string `json:"addrs"`
 	UI    string   `json:"ui"`
+	Push  bool     `json:"push"` // 电脑会通过苹果推送，手机不用自己弹
 }
 
 // Note 是一条要告诉手机的事。

@@ -77,5 +77,17 @@ final class Walk: XCTestCase {
         app.launch()
         wait(group, "重开后直接到首页", 40)
         shot("6-again")
+        // 苹果推来的通知：锁屏、桌面上看得到，点了直接到那个会话。
+        XCUIDevice.shared.press(.home)
+        guard let dir = env["KKBOTS_SHOTS"] else { return }
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let note = board.otherElements.matching(identifier: "NotificationShortLookView").firstMatch
+        try "1".write(toFile: "\(dir)/ready-for-push", atomically: true, encoding: .utf8)
+        wait(note, "推送的通知", 60)
+        shot("7-push")
+        note.tap()
+        wait(web.textViews.firstMatch, "点通知到那个会话", 40)
+        sleep(2)
+        shot("8-from-push")
     }
 }

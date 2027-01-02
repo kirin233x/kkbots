@@ -133,7 +133,7 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
                 }
                 if problem.isEmpty {
                     Hub.shared.link.listen()
-                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in Hub.shared.enroll() }
                 }
             }
         }

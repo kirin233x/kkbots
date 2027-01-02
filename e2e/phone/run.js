@@ -7,6 +7,7 @@
 // SHOTS 指定截图放哪。SLOW=2 放大等待时间。
 const { chromium, devices, _android } = require('playwright')
 const { spawn, execFileSync } = require('child_process')
+const http = require('http'), crypto = require('crypto')
 const fs = require('fs'), os = require('os'), path = require('path')
 
 const kind = process.argv[2] || 'web', slow = +(process.env.SLOW || 1), repo = path.join(__dirname, '..', '..')
@@ -25,7 +26,7 @@ const run = (bin, args, env, re) => new Promise((resolve, reject) => {
   s.stderr.on('data', f)
   setTimeout(() => reject(Error(`${bin} 没起来：${out}`)), 20000 * slow)
 })
-const env = { KKBOTS_DEMO: '1', KKBOTS_DATA: path.join(dir, 'data'), KKBOTS_WORKDIR: path.join(dir, 'work'), KKBOTS_PHONE_ADDRS: kind === 'android' ? '10.0.2.2' : '127.0.0.1', KKBOTS_WEB_TOKEN: 'phone-token' }
+const env = { KKBOTS_DEMO: '1', KKBOTS_DATA: path.join(dir, 'data'), KKBOTS_WORKDIR: path.join(dir, 'work'), KKBOTS_PHONE_ADDRS: kind === 'android' ? '10.0.2.2' : '127.0.0.1', KKBOTS_WEB_TOKEN: 'phone-token', KKBOTS_APNS: 'http://127.0.0.1:18491' }
 const bins = path.join(dir, 'bin')
 const pc = () => run(path.join(bins, 'kkbots'), ['serve', '--port', '18490'], env, /(http:\S+token=\S+)/)
 const api = async (m, body = {}) => (await (await fetch('http://127.0.0.1:18490/api/' + m, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'kkbots=phone-token' }, body: JSON.stringify(body) })).json()).data
@@ -104,7 +105,7 @@ async function walk(p, { bind, again, back }) {
 const phones = {
   async web() {
     execFileSync('go', ['build', '-o', bins + '/', './mobile/dev'], { cwd: repo })
-    const [url, dev] = await run(path.join(bins, 'dev'), [path.join(dir, 'phone')], {}, /手机 (\S+)/)
+    const [url, dev] = await run(path.join(bins, 'dev'), [path.join(dir, 'phone')], { KKBOTS_DEV_PUSH: 'ab'.repeat(32) }, /手机 (\S+)/)
     const b = await chromium.launch(), p = await (await b.newContext({ ...devices['iPhone 15'] })).newPage()
     await p.goto(url)
     await walk(p, {
@@ -123,6 +124,35 @@ const phones = {
         })
         await p.waitForSelector('.replying')
         ok('往左划就是回复')
+        // 锁屏通知：在电脑的设置里选密钥，假的苹果收到一条。
+        const apple = []
+        const srv = http.createServer((q, r) => { let t = ''; q.on('data', d => { t += d }); q.on('end', () => { apple.push(t); r.end() }) }).listen(18491, '127.0.0.1')
+        const key = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' })
+        const d = await (await b.newContext({ viewport: { width: 1180, height: 760 } })).newPage()
+        d.setDefaultTimeout(12000 * slow)
+        d.on('pageerror', e => ok('电脑页面报错：' + e.message, false))
+        await d.goto('http://127.0.0.1:18490/?token=phone-token')
+        await d.waitForSelector('textarea')
+        await d.keyboard.press('Control+,')
+        await d.click('.preferences nav button:has-text("手机")')
+        await d.click('.set:has-text("iPhone 锁屏通知") button')
+        await d.setInputFiles('.lock-form input[type=file]', { name: 'AuthKey_ABC1234567.p8', mimeType: 'application/octet-stream', buffer: Buffer.from(key) })
+        await d.waitForFunction(() => document.querySelector('.lock-form input.bare').value === 'ABC1234567')
+        await d.locator('.lock-form input.bare').nth(1).fill('TEAM123456')
+        await d.screenshot({ path: path.join(shots, 'web-lock-form.png') })
+        await d.click('.lock-form .primary')
+        await d.waitForSelector('text=已打开，1 台能收到')
+        await until('苹果收到试发的', () => apple.length === 1)
+        ok('填好密钥，苹果收到试发的一条', apple[0].includes('锁屏也能收到了'))
+        await d.screenshot({ path: path.join(shots, 'web-lock-on.png') })
+        await d.click('button[aria-label="通知里写内容"]')
+        await d.waitForSelector('text=只写「有事找你」')
+        const chat = (await api('state')).state.chats.find(c => c.kind === 'group').id
+        await api('send', { chatId: chat, text: '@开发 推送一下' })
+        await until('苹果收到要点头的', () => apple.length >= 2)
+        ok('关掉内容后只说有事', apple[1].includes('有事找你') && !apple[1].includes('推送代码') && apple[1].includes(chat))
+        ok('密钥不会再送到页面上', !JSON.stringify(await api('phones')).includes('PRIVATE'))
+        srv.close()
         await p.goBack()
       },
     })
@@ -192,8 +222,18 @@ const phones = {
     sim('terminate', 'booted', 'com.kirin233x.kkbots')
     ok('应用打得开')
     const { link } = await api('pairPhone')
+    // 测试走到要看推送时会放个记号，这里替苹果送一条，样子和 internal/apns 发的一样。
+    const mark = path.join(shots, 'ready-for-push'), group = (await api('state')).state.chats.find(c => c.kind === 'group').id
+    const timer = setInterval(() => {
+      if (!fs.existsSync(mark)) return
+      fs.rmSync(mark)
+      const file = path.join(dir, 'push.json')
+      fs.writeFileSync(file, JSON.stringify({ aps: { alert: { title: '开发', body: '想要推送代码' }, 'thread-id': group, 'interruption-level': 'active', sound: 'default' }, chat: group }))
+      sim('push', 'booted', 'com.kirin233x.kkbots', file)
+    }, 500)
     const code = await new Promise(r => spawn('xcodebuild', ['test-without-building', ...project, '-test-timeouts-enabled', 'YES', '-maximum-test-execution-time-allowance', '480'],
       { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_KKBOTS_LINK: link, TEST_RUNNER_KKBOTS_SHOTS: shots } }).on('exit', r))
+    clearInterval(timer)
     ok('iPhone 模拟器里走完一遍', code === 0)
   },
 }

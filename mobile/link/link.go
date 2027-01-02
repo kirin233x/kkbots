@@ -38,3 +38,6 @@ func (l *Computer) Listen() { l.c.Listen() }
 
 // Quiet 不再等通知。
 func (l *Computer) Quiet() { l.c.Quiet() }
+
+// SetPush 记下苹果给的推送编号，连上电脑时报过去。别在主线程调。
+func (l *Computer) SetPush(token, topic string) { l.c.SetPush(token, topic) }

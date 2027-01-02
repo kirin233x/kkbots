@@ -83,6 +83,7 @@ type rig struct {
 	e      *told
 	web    *http.Client
 	base   string
+	apple  []string
 }
 
 func (r *rig) up() {
@@ -101,7 +102,7 @@ func (r *rig) up() {
 		fmt.Fprint(w, q.Method, " ", q.URL.Path, " ", string(b))
 	})
 	h, err := remote.Open(remote.Options{Dir: r.dir, API: api, Assets: fstest.MapFS{"index.html": {Data: []byte(r.page)}, "js/a.js": {Data: []byte("1")}},
-		Subscribe: func() (<-chan core.Event, func()) { return r.events, func() {} }, Addrs: []string{"127.0.0.2", "127.0.0.1"}})
+		Subscribe: func() (<-chan core.Event, func()) { return r.events, func() {} }, Addrs: []string{"127.0.0.2", "127.0.0.1"}, Apple: r.apple})
 	must(r.t, err)
 	r.host = h
 }

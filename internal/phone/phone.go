@@ -60,7 +60,7 @@ type bond struct {
 
 // Client 是手机这头。
 type Client struct {
-	Dev bool // 开发时用浏览器当手机，绑定从网页上做
+	Dev string // 开发时用浏览器当手机，绑定从网页上做；值是假装的系统
 
 	dir    string
 	vault  Vault
@@ -75,6 +75,10 @@ type Client struct {
 	port   int
 	seen   time.Time // 上次确实连着电脑
 	listen context.CancelFunc
+	pushed bool   // 电脑会通过苹果推送
+	device string // 苹果给这台手机的推送编号
+	topic  string
+	sent   *bond // 编号报给过哪台
 }
 
 var errOff = errors.New("没连上电脑。它可能睡着了，或者和手机不在同一个网络")
@@ -286,16 +290,63 @@ func (c *Client) hello(wait time.Duration) error {
 		return err
 	}
 	c.mu.Lock()
-	c.seen = time.Now()
+	c.seen, c.pushed = time.Now(), h.Push
 	if len(h.Addrs) > 0 && strings.Join(h.Addrs, ",") != strings.Join(b.Addrs, ",") && c.bond == b {
 		b.Addrs = h.Addrs
 		c.save()
 	}
 	c.mu.Unlock()
+	c.report(tr, b)
 	if h.UI != c.ui() {
 		return c.fetch(tr, h.UI)
 	}
 	return nil
+}
+
+// SetPush 记下苹果给这台手机的推送编号，连上电脑时报过去。
+func (c *Client) SetPush(token, topic string) {
+	c.mu.Lock()
+	if c.device != token || c.topic != topic {
+		c.device, c.topic, c.sent = token, topic, nil
+	}
+	tr, b := c.tr, c.bond
+	c.mu.Unlock()
+	if b != nil {
+		c.report(tr, b)
+	}
+}
+
+// Pushed 说电脑会不会通过苹果推送给这台手机。会的话，应用自己就不弹了，免得响两次。
+func (c *Client) Pushed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pushed && c.device != "" && c.sent != nil && c.sent == c.bond
+}
+
+func (c *Client) report(tr http.RoundTripper, b *bond) {
+	c.mu.Lock()
+	token, topic, done := c.device, c.topic, c.device == "" || c.sent == b
+	c.mu.Unlock()
+	if done {
+		return
+	}
+	body, _ := json.Marshal(map[string]string{"token": token, "topic": topic})
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	r, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://kkbots/link/push", bytes.NewReader(body))
+	res, err := tr.RoundTrip(r)
+	if err != nil {
+		return
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK { // 旧版电脑没有这个接口
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.device == token && c.bond == b {
+		c.sent = b
+	}
 }
 
 // gone 表示电脑不认这台手机了：忘掉绑定。
@@ -504,7 +555,7 @@ func (c *Client) read(ctx context.Context) {
 			}
 		}
 		c.mu.Unlock()
-		if !dup {
+		if !dup && !c.Pushed() {
 			c.events.Notify(n.ID, n.Kind, n.Title, n.Body, n.ChatID)
 		}
 	}
@@ -546,10 +597,10 @@ func (c *Client) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		c.mu.Unlock()
 		answer(w, out)
-	case p == "/link/pair" && c.Dev && post(r):
+	case p == "/link/pair" && c.Dev != "" && post(r):
 		var in struct{ Link string }
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in)
-		if err := c.Pair(in.Link, "测试手机", "android"); err != nil {
+		if err := c.Pair(in.Link, "测试手机", c.Dev); err != nil {
 			answer(w, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}

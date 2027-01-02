@@ -9,3 +9,4 @@ build/out/
 /mobile/ios/Link.xcframework/
 /build/ios/
 xcuserdata/
+/mobile/ios/Local.xcconfig

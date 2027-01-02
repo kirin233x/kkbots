@@ -138,7 +138,11 @@ func phones(a *app.App) *remote.Host {
 	if v := os.Getenv("KKBOTS_PHONE_ADDRS"); v != "" { // 测试和演示时指定地址
 		addrs = strings.Split(v, ",")
 	}
-	h, err := remote.Open(remote.Options{Dir: a.DataDir, API: &web.UI{Core: a.Core, Assets: assets(), Phone: true}, Assets: assets(), Subscribe: a.Core.Subscribe, Awake: (&awake.Keeper{Plugged: true}).Set, Addrs: addrs})
+	var apple []string
+	if v := os.Getenv("KKBOTS_APNS"); v != "" { // 测试时指向假的苹果
+		apple = strings.Split(v, ",")
+	}
+	h, err := remote.Open(remote.Options{Dir: a.DataDir, API: &web.UI{Core: a.Core, Assets: assets(), Phone: true}, Assets: assets(), Subscribe: a.Core.Subscribe, Awake: (&awake.Keeper{Plugged: true}).Set, Addrs: addrs, Apple: apple})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "手机连接不可用:", err)
 	}

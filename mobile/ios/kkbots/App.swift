@@ -27,9 +27,17 @@ final class Hub: NSObject, LinkEventsProtocol {
         paths.start(queue: DispatchQueue(label: "path"))
     }
 
+    /// 允许了通知就去苹果那里登记，每次打开都要，编号会变。
+    func enroll() {
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            guard s.authorizationStatus == .authorized else { return }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+
     func gone() { DispatchQueue.main.async { self.onGone?() } }
 
-    /// 应用没在前台但还活着时用本机通知。长时间在后台要靠苹果推送，见 docs/MOBILE.md。
+    /// 应用没在前台但还活着时用本机通知。电脑设好了苹果推送就不走这里。
     func notify(_ id: Int64, kind: String?, title: String?, body: String?, chatID: String?) {
         DispatchQueue.main.async {
             guard UIApplication.shared.applicationState != .active else { return }
@@ -50,8 +58,20 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         Hub.shared.watchNetwork()
+        Hub.shared.enroll()
         return true
     }
+
+    // 苹果给了编号，报给电脑。没带推送权限装的应用走不到这里。
+    func application(_: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken d: Data) {
+        let token = d.map { String(format: "%02x", $0) }.joined()
+        Hub.shared.work.async { Hub.shared.link.setPush(token, topic: Bundle.main.bundleIdentifier ?? "") }
+    }
+
+    func application(_: UIApplication, didFailToRegisterForRemoteNotificationsWithError e: Error) { print("没有锁屏推送：\(e.localizedDescription)") }
+
+    // 正开着应用时不弹，聊天里看得到。
+    func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification) async -> UNNotificationPresentationOptions { [] }
 
     func application(_: UIApplication, configurationForConnecting s: UISceneSession, options _: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let c = UISceneConfiguration(name: nil, sessionRole: s.role)

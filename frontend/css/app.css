@@ -1032,6 +1032,12 @@ body:has(.modal.preferences) .layout ::-webkit-scrollbar-thumb { background: tra
 .code svg { display: block; width: 100%; }
 .code.dead svg { opacity: .12; }
 .code button { position: absolute; inset: 0; margin: auto; width: fit-content; }
+.lock-form { margin: 12px 0; padding: 16px 20px; border-radius: var(--r3); background: var(--fill); animation: in .3s; }
+.lock-form h3 { margin: 0 0 6px; font-size: var(--f3); font-weight: 500; }
+.lock-form .set input.bare { max-width: 160px; }
+.lock-form .button { height: 32px; padding: 0 14px; background: var(--fill-2); cursor: pointer; }
+.lock-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.phones small.bad { color: var(--danger); }
 .pair-how ol { margin: 0 0 12px; padding-left: 20px; line-height: 1.9; }
 .pair-how p { margin: 0 0 8px; }
 

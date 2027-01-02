@@ -29,7 +29,11 @@ func main() {
 	dir := os.Args[1]
 	_ = os.MkdirAll(dir, 0o700)
 	c := phone.New(dir, vault(filepath.Join(dir, "bond")), events{})
-	c.Dev = true
+	c.Dev = "android"
+	if t := os.Getenv("KKBOTS_DEV_PUSH"); t != "" { // 假装是拿到了推送编号的 iPhone
+		c.Dev = "ios"
+		c.SetPush(t, "com.kirin233x.kkbots")
+	}
 	u, err := c.Open()
 	if err != nil {
 		fmt.Println(err)
