@@ -77,16 +77,17 @@ final class Walk: XCTestCase {
         app.launch()
         wait(group, "重开后直接到首页", 40)
         shot("6-again")
-        // 苹果推来的通知：锁屏、桌面上看得到，点了直接到那个会话。
+        // 苹果推来的通知：锁着屏也看得到，点了直接到那个会话。
         XCUIDevice.shared.press(.home)
         guard let dir = env["KKBOTS_SHOTS"] else { return }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let note = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '想要推送代码'")).firstMatch
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        sleep(3)
         try "1".write(toFile: "\(dir)/ready-for-push", atomically: true, encoding: .utf8)
-        // 横幅只停几秒，到通知中心里找才稳。
-        sleep(10)
-        board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.005)).press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9)))
-        wait(note, "推送的通知", 60)
+        sleep(8)
+        if !note.exists { XCUIDevice.shared.press(.home) } // 屏幕黑了就点亮
+        wait(note, "锁屏上的通知", 60)
         shot("7-push")
         note.tap()
         wait(web.textViews.firstMatch, "点通知到那个会话", 40)

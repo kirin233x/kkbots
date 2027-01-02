@@ -274,7 +274,8 @@ const phones = {
       fs.rmSync(mark)
       const file = path.join(dir, 'push.json')
       fs.writeFileSync(file, JSON.stringify({ aps: { alert: { title: '开发', body: '想要推送代码' }, 'thread-id': group, 'interruption-level': 'active', sound: 'default' }, chat: group }))
-      sim('push', 'booted', 'com.kirin233x.kkbots', file)
+      try { console.log('  推送：' + sim('push', 'booted', 'com.kirin233x.kkbots', file).trim()) } catch (e) { ok('推送没进模拟器：' + e.message, false) }
+      setTimeout(() => { try { sim('io', 'booted', 'screenshot', path.join(shots, 'ios-pushed.png')) } catch {} }, 2500)
     }, 500)
     const code = await new Promise(r => spawn('xcodebuild', ['test-without-building', ...project, '-test-timeouts-enabled', 'YES', '-maximum-test-execution-time-allowance', '480'],
       { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_KKBOTS_LINK: link, TEST_RUNNER_KKBOTS_SHOTS: shots } }).on('exit', r))
