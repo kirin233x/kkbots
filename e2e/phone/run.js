@@ -135,6 +135,10 @@ const phones = {
       for (const [, text, x1, y1, x2, y2] of adb('shell', 'cat', '/sdcard/ui.xml').matchAll(/ text="([^"]*)"[^>]*? bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)) if (re.test(text)) return [(+x1 + +x2) >> 1, (+y1 + +y2) >> 1]
     }
     const tap = async re => { let at; await until('界面上的 ' + re, () => at = find(re), 30000); adb('shell', 'input', 'tap', ...at.map(String)) }
+    adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1') // 模拟器自己的桌面常卡死，别弹窗挡着
+    adb('shell', 'am', 'force-stop', 'com.google.android.apps.nexuslauncher')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+    await rest(3000)
     adb('shell', 'pm', 'clear', app)
     adb('shell', 'pm', 'grant', app, 'android.permission.POST_NOTIFICATIONS')
     adb('shell', 'dumpsys', 'deviceidle', 'whitelist', '+' + app)
