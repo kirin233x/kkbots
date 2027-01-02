@@ -107,10 +107,8 @@ func (u *UI) view(w http.ResponseWriter, r *http.Request) {
 		kind = "application/octet-stream"
 	}
 	h.Set("Content-Type", kind)
-	switch {
-	case strings.HasPrefix(kind, "application/pdf"): // 系统自带的阅读器在沙箱里打不开，它也不跑页面脚本
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; object-src 'self'; plugin-types application/pdf")
-	case strings.HasPrefix(kind, "text/html"), strings.Contains(kind, "svg"), strings.Contains(kind, "xml"):
+	// PDF 不加限制：系统自带的阅读器在沙箱里打不开，它也不跑页面脚本。
+	if strings.HasPrefix(kind, "text/html") || strings.Contains(kind, "svg") || strings.Contains(kind, "xml") {
 		h.Set("Content-Security-Policy", "sandbox allow-scripts allow-popups; "+cage)
 		if strings.HasPrefix(kind, "text/html") {
 			// 有的网页视图不认自定义协议上的响应头，页面里再写一遍。
