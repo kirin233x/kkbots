@@ -376,8 +376,8 @@ const tests = {
     await p.waitForSelector('.hit')
     ok('搜到，命中的词标出来', (await p.locator('.hit').count()) === 1 && (await p.locator('.hit mark').count()) === 2)
     await p.keyboard.press('Enter')
-    await p.waitForSelector('.found-it')
-    ok('跳到那条消息', await p.locator('.found-it').evaluate(e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight }))
+    await p.waitForSelector('[data-found]')
+    ok('跳到那条消息', await p.locator('[data-found]').evaluate(e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight }))
     await p.waitForTimeout(1200)
     ok('不会被拉回底部', await p.evaluate(() => { const e = document.querySelector('.messages'); return e.scrollHeight - e.scrollTop - e.clientHeight > 300 }))
     await p.locator('.composer textarea').fill('')
@@ -729,8 +729,8 @@ const tests = {
     await p.click('button[aria-label="回到成果列表"]')
     await p.waitForSelector('.work')
     await p.click('.work button[aria-label^="在聊天里找到"]')
-    await p.waitForSelector('.found-it')
-    ok('能找回是在哪发的', (await p.locator('.found-it').innerText()).includes('原始数据在这里'))
+    await p.waitForSelector('[data-found]')
+    ok('能找回是在哪发的', (await p.locator('[data-found]').innerText()).includes('原始数据在这里'))
   },
   // 回复某一条：带原话，没点名就找那条的作者，只带选中的，能取消
   async reply({ p, send, idle, ok }) {
@@ -753,7 +753,7 @@ const tests = {
     ok('没点名就找写那条的人', (await p.locator('.turn.theirs .who b').last().innerText()) === '助理')
     ok('发出去的带着原话', (await p.locator('.turn.mine .quote').innerText()) === '帮我改点东西' && (await p.locator('.replying').count()) === 0)
     await p.locator('.turn.mine .quote').click()
-    await p.waitForSelector('.turn.theirs.found-it')
+    await p.waitForSelector('.turn.theirs[data-found]')
     ok('点原话跳回去', true)
   },
   // 默认：做完说一声，不弹卡片；定时直接定好；一句话退回；出错先自己试
@@ -1045,7 +1045,7 @@ let failed = 0
 async function run(name) {
   const dir = path.join(root, name)
   const server = spawn(bin, ['serve', '--port', '0'], {
-    env: { ...process.env, KKBOTS_DEMO: '1', KKBOTS_DATA: path.join(dir, 'data'), KKBOTS_WORKDIR: path.join(dir, 'work'), KKBOTS_WEB_TOKEN: 'ui-token' },
+    env: { ...process.env, KKBOTS_DEMO: ['ux', 'talk'].includes(name) ? '3' : '1', KKBOTS_DATA: path.join(dir, 'data'), KKBOTS_WORKDIR: path.join(dir, 'work'), KKBOTS_WEB_TOKEN: 'ui-token' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   const log = []

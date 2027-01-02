@@ -159,14 +159,14 @@ export async function jump(hit) {
     store.more[hit.chatId] = true
     changed()
   }
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 100; i++) {
     await new Promise(r => setTimeout(r, 50))
     const el = document.getElementById(hit.id)
     if (!el || store.chat !== hit.chatId) continue
     window.dispatchEvent(new CustomEvent('kkbots:jump'))
     el.scrollIntoView({ block: 'center' })
-    el.classList.add('found-it')
-    setTimeout(() => el.classList.remove('found-it'), 2000)
+    el.dataset.found = '' // 不用 class：界面一刷新就会被盖掉
+    setTimeout(() => delete el.dataset.found, 2000)
     return
   }
 }

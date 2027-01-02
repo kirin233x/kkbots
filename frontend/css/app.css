@@ -889,7 +889,7 @@ input.asked { width: 100%; height: 36px; margin-top: 12px; padding: 0 12px; bord
 .hit-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.55; overflow-wrap: anywhere; }
 .hit small { color: var(--muted); font-size: var(--f1); }
 .hit mark { background: var(--tint-2); color: inherit; border-radius: 3px; }
-.turn.found-it .say, .turn.found-it .bubble, .notice.found-it { animation: found-it 2s var(--glide); border-radius: var(--r2); }
+.turn[data-found] .say, .turn[data-found] .bubble, .notice[data-found] { animation: found-it 2s var(--glide); border-radius: var(--r2); }
 @keyframes found-it { 0%, 40% { box-shadow: 0 0 0 8px var(--tint-2); background: var(--tint-2); } }
 
 /* ---- 附件 ---- */

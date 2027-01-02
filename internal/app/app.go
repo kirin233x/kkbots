@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,8 +90,14 @@ func Open() (*App, error) {
 	}
 	backends := map[string]backend.Backend{"claude": claude.New(), "codex": codex.New(), "antigravity": antigravity.New(), "dsh": dsh.New()}
 	// 演示模式：只用脚本假后端，不调用任何模型。
-	if os.Getenv("KKBOTS_DEMO") != "" {
-		backends = map[string]backend.Backend{"claude": demo.Rich{Backend: demo.New("Claude Code", 1)}, "codex": demo.Rich{Backend: demo.New("Codex", 2)}, "antigravity": demo.New("Antigravity", 3)}
+	if v := os.Getenv("KKBOTS_DEMO"); v != "" {
+		slow, _ := strconv.Atoi(v) // 大于 1 时放慢几倍，给界面走查留出操作的时间
+		act := func(name string, order int) *demo.Backend {
+			b := demo.New(name, order)
+			b.Delay *= time.Duration(max(slow, 1))
+			return b
+		}
+		backends = map[string]backend.Backend{"claude": demo.Rich{Backend: act("Claude Code", 1)}, "codex": demo.Rich{Backend: act("Codex", 2)}, "antigravity": act("Antigravity", 3)}
 	}
 	// 副本的路径不能有空格，很多编译工具受不了；macOS 的数据目录里有。
 	copies := ""
