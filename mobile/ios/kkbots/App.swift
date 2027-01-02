@@ -107,11 +107,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let u = c.first?.url { Root.shared.ask(link: u.absoluteString) }
     }
 
-    // 第一次打开时 Root 自己会连，这里只管从后台回来。
+    // 第一次打开、从后台回来，都从这里连。
     func sceneWillEnterForeground(_: UIScene) { Root.shared.refresh() }
+    func sceneDidBecomeActive(_: UIScene) { Root.shared.store.awake = true }
 
     // 刚切到后台时多撑一会儿，正好做完的那件还能通知到。
     func sceneDidEnterBackground(_: UIScene) {
+        Root.shared.store.awake = false
         rest = UIApplication.shared.beginBackgroundTask { [weak self] in
             guard let self else { return }
             UIApplication.shared.endBackgroundTask(self.rest)

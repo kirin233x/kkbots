@@ -29,6 +29,7 @@ final class ChatController: UIViewController, UITableViewDelegate, UIGestureReco
     private var clock: CADisplayLink?
     private var last: CFTimeInterval = 0
     private var ticker: Timer?
+    private var drawn = "" // 顶栏按钮现在是什么样
     private static let spare: CGFloat = 480
 
     init(_ id: String, store: Store, focus: (id: String, seq: Int)?) {
@@ -175,6 +176,10 @@ final class ChatController: UIViewController, UITableViewDelegate, UIGestureReco
     private func buttons(_ c: Chat) {
         let trusted = store.state?.trusts?[id] != nil
         let open = store.state?.tasks.filter { $0.chatId == id && !["done", "dropped"].contains(store.status($0).key) }.count ?? 0
+        // 没变就别动，重建会把正打开的菜单关掉。
+        let now = "\(trusted) \(open > 0 ? open : 0) \(c.lastSeq > 0) \(c.name)"
+        guard now != drawn else { return }
+        drawn = now
         let tasks = UIBarButtonItem(image: UIImage(systemName: open > 0 ? "checklist.unchecked" : "checklist"), primaryAction: UIAction(image: UIImage(systemName: open > 0 ? "checklist.unchecked" : "checklist")) { [weak self] _ in
             guard let self else { return }
             Root.shared.sheet(TasksView(chat: id))

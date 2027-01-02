@@ -33,7 +33,6 @@ final class Root: UIViewController {
             if let t = store.toast { toast.show(t, over: view.window) }
             return true
         }
-        refresh()
     }
 
     // ---- 连接 ----

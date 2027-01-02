@@ -56,6 +56,8 @@ final class Store {
 
     /// 正开着的会话，新消息算看过了。
     @ObservationIgnored var open: String? { didSet { markRead() } }
+    /// 应用在眼前。在后台时来的消息不算看过。
+    @ObservationIgnored var awake = true { didSet { markRead() } }
     @ObservationIgnored private(set) var api: Api?
     @ObservationIgnored private var feed: Feed?
     @ObservationIgnored private var turn = 0 // 每次重连加一，旧连接晚到的话不理
@@ -223,7 +225,7 @@ final class Store {
     }
 
     private func markRead() {
-        guard let id = open, let c = chat(id), c.lastSeq > c.readSeq, let api else { return }
+        guard awake, let id = open, let c = chat(id), c.lastSeq > c.readSeq, let api else { return }
         Task { try? await api.run("read", ["chatId": id]) }
     }
 

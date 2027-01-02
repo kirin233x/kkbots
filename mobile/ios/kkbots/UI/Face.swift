@@ -32,22 +32,22 @@ enum Shapes {
     /// 半径表，面积统一，大小看起来一样。
     static let radii: [String: [CGFloat]] = {
         func wave(_ k: Double, _ a: Double, _ p: Double = 0) -> (Double) -> Double { { 1 + a * cos(k * $0 + p) } }
-        func power(_ e: Double) -> (Double) -> Double { { pow(pow(abs(cos($0)), e) + pow(abs(sin($0)), e), -1 / e) } }
+        func power(_ e: Double) -> (Double) -> Double { { t in let a: Double = pow(abs(cos(t)), e), b: Double = pow(abs(sin(t)), e); return pow(a + b, -1 / e) } }
         let forms: [String: (Double) -> Double] = [
             "round": { _ in 1 }, "square": power(4.2), "clover": wave(4, 0.17, .pi), "cookie": wave(8, 0.055),
             "drop": wave(3, 0.12, .pi / 2), "bloom": wave(5, 0.1, .pi / 2),
-            "bean": { 1 / (pow(cos($0 - 0.6) / 1.17, 2) + pow(sin($0 - 0.6) / 0.86, 2)).squareRoot() }, "gem": power(1.5),
+            "bean": { t in let a: Double = cos(t - 0.6) / 1.17, b: Double = sin(t - 0.6) / 0.86; return 1 / (a * a + b * b).squareRoot() }, "gem": power(1.5),
         ]
         return forms.mapValues { f in
-            let r = (0 ..< n).map { f(Double($0) / Double(n) * 2 * .pi) }
-            let s = 43 / (r.reduce(0) { $0 + $1 * $1 } / Double(n)).squareRoot()
+            let r: [Double] = (0 ..< n).map { f(Double($0) / Double(n) * 2 * Double.pi) }
+            let sum: Double = r.reduce(0) { $0 + $1 * $1 }, s: Double = 43 / (sum / Double(n)).squareRoot()
             return r.map { CGFloat($0 * s) }
         }
     }()
 
     static func outline(_ r: [CGFloat], turn: Double = 0, scale: CGFloat = 1, at c: CGPoint = .zero) -> Path {
         let p = (0 ..< n).map { i -> CGPoint in
-            let t = Double(i) / Double(n) * 2 * .pi + turn
+            let t: Double = Double(i) / Double(n) * 2 * Double.pi + turn
             return CGPoint(x: c.x + CGFloat(cos(t)) * r[i] * scale, y: c.y + CGFloat(sin(t)) * r[i] * scale)
         }
         func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
@@ -92,17 +92,21 @@ private struct Pose {
             let beat = t / 0.76, i = Int(beat), k = CGFloat(Pose.spring(beat - Double(i)))
             let a = Shapes.radii[Pose.cycle[i % 6]]!, b = Shapes.radii[Pose.cycle[(i + 1) % 6]]!
             self.form = zip(a, b).map { $0 + ($1 - $0) * k }
-            turn = (Double(i % 8) + Double(k)) * .pi / 4
-            look = CGPoint(x: (i % 2 == 0 ? -7 : 7) * (2 * k - 1), y: 3)
+            turn = (Double(i % 8) + Double(k)) * Double.pi / 4
+            let side: CGFloat = i % 2 == 0 ? -7 : 7
+            look = CGPoint(x: side * (2 * k - 1), y: 3)
         case "think":
-            let beat = t / 1.25, i = Int(beat), k = CGFloat(Pose.spring(beat - Double(i))) * 2 - 1, s: CGFloat = i % 2 == 0 ? 1 : -1
-            look = CGPoint(x: 8 * s * k, y: -7)
-            turn = Double(0.14 * s * k)
+            let beat = t / 1.25, i = Int(beat)
+            let side: CGFloat = i % 2 == 0 ? 1 : -1
+            let k: CGFloat = side * (CGFloat(Pose.spring(beat - Double(i))) * 2 - 1)
+            look = CGPoint(x: 8 * k, y: -7)
+            turn = Double(k) * 0.14
         case "wait":
             let p = t.truncatingRemainder(dividingBy: 2.6)
             if p < 0.7 {
-                y = CGFloat(-9 * exp(-4 * p) * abs(sin(p * 9)))
-                scale = CGFloat(1 - 0.06 * exp(-5 * p) * cos(p * 14))
+                let fade: Double = exp(-4 * p), up: Double = abs(sin(p * 9)), squash: Double = exp(-5 * p) * cos(p * 14)
+                y = CGFloat(-9 * fade * up)
+                scale = CGFloat(1 - 0.06 * squash)
             }
         default: break
         }
@@ -137,7 +141,8 @@ struct Face: View {
 
     private func draw(_ t: Double, still: Bool) -> some View {
         let form = Shapes.form(bot), skin = Shapes.color(bot), eyes = bot?.color == "ink" ? Color.sheet : .white
-        let pose = Pose(form, mood: mood, at: t, seed: Double((bot?.id ?? "").utf8.reduce(0) { $0 &* 31 &+ Int($1) } % 430) / 100, still: still)
+        let hash: Int = (bot?.id ?? "").utf8.reduce(0) { ($0 &* 31 &+ Int($1)) % 430 }
+        let pose = Pose(form, mood: mood, at: t, seed: Double(hash) / 100, still: still)
         return Canvas { g, s in
             g.translateBy(x: s.width / 2, y: s.height / 2)
             g.scaleBy(x: s.width / 112, y: s.height / 112)

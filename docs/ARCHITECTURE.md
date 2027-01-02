@@ -17,7 +17,7 @@ internal/change      留底、副本、差异、合并和退回（用 git 命令
 internal/backend     后端接口；claude、codex、antigravity、dsh、demo（脚本假后端，测试和演示用）；acp（ACP 收发）和 gate（授权口）是几个后端共用的
 internal/web         界面接口（HTTP + 事件流）和静态页面；bot 命令行工具的接口也在这里；view.go 把 bot 做的网页关在沙箱里给用户看
 internal/link、remote、phone  手机应用：两头共用的、电脑这头、手机这头。见 MOBILE.md
-mobile               安卓和 iPhone 的薄壳，gomobile 入口
+mobile               iPhone 应用（原生界面）、安卓的薄壳、gomobile 入口
 internal/app         把引擎、后端、接口装起来，两种入口共用
 internal/awake        有活在做时不让电脑自动睡眠
 internal/voice       启动语音助手、转发它听到的字；助手本身是 mac/listen.swift

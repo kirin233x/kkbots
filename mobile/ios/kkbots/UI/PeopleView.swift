@@ -83,7 +83,7 @@ struct BotView: View {
                     }
                     Section {
                         LinkRow("人格") { Root.shared.sheet(ReadView(title: "人格", text: files?.soul.isEmpty == false ? files!.soul : "还没写")) }
-                        LinkRow("记忆", files.map { f in let n = f.memory.split(separator: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("-") || $0.trimmingCharacters(in: .whitespaces).hasPrefix("*") }.count; return n > 0 ? "\(n) 条" : f.memory.isEmpty ? "还没有" : "" } ?? "") {
+                        LinkRow("记忆", memory) {
                             Root.shared.sheet(ReadView(title: "记忆", text: files?.memory.isEmpty == false ? files!.memory : "还没有记下什么"))
                         }
                         LinkRow("成果") { Root.shared.sheet(WorksView(bot: id)) }
@@ -114,8 +114,14 @@ struct BotView: View {
         }
     }
 
+    private var memory: String {
+        guard let m = files?.memory else { return "" }
+        let n = m.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix("-") || $0.hasPrefix("*") }.count
+        return n > 0 ? "\(n) 条" : m.isEmpty ? "还没有" : ""
+    }
+
     private func brain(_ b: Bot) -> String {
-        let effort = ["low": "低", "medium": "中", "high": "高", "xhigh": "很高", "max": "最高", "minimal": "最低", "none": "不想"][b.effort] ?? b.effort
+        let effort = ["none": "不想", "off": "不想", "minimal": "极少", "low": "低", "medium": "中", "high": "高", "xhigh": "很高", "max": "最高", "ultra": "极限", "persistent": "不停"][b.effort] ?? b.effort
         return [store.state?.backends.first { $0.id == b.backend }?.name ?? b.backend, model.isEmpty ? b.model : model, b.effort.isEmpty ? "" : "思考" + effort].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
