@@ -135,7 +135,7 @@ private struct Cage: UIViewRepresentable {
             guard let u = a.request.url else { return .cancel }
             if u.absoluteString.hasPrefix(home) || ["about", "blob", "data"].contains(u.scheme) { return .allow }
             // 页面里的外链在浏览器里开，只有手指点的才算。
-            if a.navigationType == .linkActivated { await Root.shared.browse(u) }
+            if a.navigationType == .linkActivated { Root.shared.browse(u) }
             else if let f = a.targetFrame, !f.isMainFrame, u.scheme == "https" { return .allow }
             return .cancel
         }
