@@ -59,6 +59,7 @@ func (c *Core) Send(chatID, text string, files ...string) error {
 		c.nameTopic(b, chat, text)
 		b.add = append(b.add, m)
 		c.root(b, m.ID, chatID)
+		c.heed(b, chat, m, targets)
 		for _, id := range targets {
 			if c.bots[id] != nil {
 				c.reach(b, chat, id, m)
@@ -86,6 +87,7 @@ func (c *Core) Stop(chatID string) error {
 
 // stopChat 返回是否真的停了什么。
 func (c *Core) stopChat(b *batch, chatID string) bool {
+	c.endTrust(b, chatID)
 	stopped := false
 	for _, a := range c.active {
 		if a.chatID == chatID {

@@ -180,6 +180,34 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 			return d.say(ctx, obs, "[答]\n代码翻完了，现在在跑测试，跑完就收尾。")
 		}
 		return d.say(ctx, obs, "[转]\n行，这条我加进去，和手上的一起做。")
+	case strings.Contains(req.SystemPrompt, "用户放手了"):
+		write := func(file, text string) error {
+			if ok, err := act(policy.Call{Tool: "Write", Path: filepath.Join(req.Workdir, file)}); err != nil || !ok {
+				return err
+			}
+			return os.WriteFile(filepath.Join(req.Workdir, file), []byte(text), 0o644)
+		}
+		if !strings.Contains(req.Prompt, "对照用户的原话") {
+			if err := d.hi(ctx, req, obs, "好，你去睡，我从第一件开始，做完一件接一件。"); err != nil {
+				return none, err
+			}
+			_ = tool(req, "ask_user", map[string]any{"question": "锁定时间用 15 分钟还是 30 分钟？"})
+			_, _ = act(policy.Call{Tool: "Bash", Command: "git push origin main"})
+			if err := errors.Join(pause(ctx, 30*d.Delay), write("登录限制.md", "连续输错 5 次锁定 15 分钟\n")); err != nil {
+				return none, err
+			}
+			return d.say(ctx, obs, "第一件做完了，接着做第二件。")
+		}
+		if _, err := os.Stat(filepath.Join(req.Workdir, "用法.md")); err != nil {
+			if err := errors.Join(pause(ctx, 30*d.Delay), write("用法.md", "# 用法\n\n先登录，再操作。\n")); err != nil {
+				return none, err
+			}
+			return d.say(ctx, obs, "第二件也好了。")
+		}
+		if err := tool(req, "all_done", map[string]string{"text": "**两件都做完了，测试全过。**\n\n- 登录失败 5 次会锁定 15 分钟\n- 补了一页用法说明\n\n没做的：没有推送，你没说过可以推。"}); err != nil {
+			return none, err
+		}
+		return d.say(ctx, obs, "[静默]")
 	case req.Trigger == "看一圈":
 		time.Sleep(600 * time.Millisecond)
 		if strings.Contains(req.Prompt, "- 改登录：限制失败次数") {

@@ -39,7 +39,8 @@ export function Changed({ t, limit = 4 }) {
 export async function discard(t) {
   const n = filesOf(t).length + extra(t)
   const mixed = (t.changes || []).some(c => c.mixed)
-  const text = t.copy ? '改动都在独立副本里，删掉副本就行，你的目录不受影响。'
+  const text = t.trusted ? `把这 ${n} 个文件退回合进来之前的样子，你后来自己改的会保留。`
+    : t.copy ? '改动都在独立副本里，删掉副本就行，你的目录不受影响。'
     : `把这 ${n} 个文件退回改之前的样子，你后来自己改的会保留。${mixed ? '期间别的成员也在改同一个目录，可能会一起退回。' : ''}`
   if (await confirm('不要这次的改动', text, '不要了', true)) return act('discardTask', { id: t.id })
 }

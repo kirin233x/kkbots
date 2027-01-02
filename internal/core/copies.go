@@ -301,21 +301,41 @@ func (c *Core) release(id string) {
 }
 
 // accept 通过任务。副本里的改动先合进用户的目录，合不进去就不算通过。
-func (c *Core) accept(id string) error {
+func (c *Core) accept(id string) error { return c.acceptAs(id, false) }
+
+// acceptAs 把改动合进用户的目录。trusted 表示用户事先放了手，要留好退路。
+func (c *Core) acceptAs(id string, trusted bool) error {
 	t, err := c.claim(id, func(*model.Task) error { return nil })
 	if err != nil {
 		return err
 	}
 	var conflicts []string
 	var base string
+	kept := slices.Clone(t.Changes)
 	if t.Copy != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		s := change.Copied(t.Copy.Dir)
 		// 以副本现在的样子为准：用户可能自己进去改过。
 		var after string
-		if after, err = change.Copied(t.Copy.Path).Snapshot(ctx); err == nil {
+		var mine *change.Space
+		var was string
+		if trusted {
+			mine, was, err = c.shadowed(ctx, t.Copy.Dir)
+		}
+		if err == nil {
+			after, err = change.Copied(t.Copy.Path).Snapshot(ctx)
+		}
+		if err == nil {
 			conflicts, err = s.Apply(ctx, t.Copy.Base, after)
+		}
+		if trusted && err == nil && len(conflicts) == 0 {
+			kept = nil
+			if _, now, e := c.shadowed(ctx, t.Copy.Dir); e == nil {
+				if files, more, e := mine.Files(ctx, was, now); e == nil && len(files) > 0 {
+					kept = []model.Change{{Dir: t.Copy.Dir, Base: was, After: now, Files: files, More: more}}
+				}
+			}
 		}
 		if err == nil && len(conflicts) > 0 {
 			if on := c.waitsFor(t); on != "" {
@@ -339,6 +359,9 @@ func (c *Core) accept(id string) error {
 		}
 		if len(conflicts) == 0 {
 			c.approve(b, t)
+			if trusted {
+				c.landed(b, t, kept)
+			}
 			return nil
 		}
 		if c.bots[t.Assignee] == nil {
@@ -388,7 +411,7 @@ func (c *Core) names(ids []string) string {
 // DiscardTask 不要这次的改动：副本直接丢掉，直接改的退回原样。
 func (c *Core) DiscardTask(id string) error {
 	t, err := c.claim(id, func(t *model.Task) error {
-		if t.Status == model.Done {
+		if t.Status == model.Done && (!t.Trusted || t.Dropped) {
 			return errors.New("已经通过的任务不能再退回")
 		}
 		if len(t.Changes) == 0 {
@@ -444,6 +467,7 @@ func (c *Core) DiscardTask(id string) error {
 		c.setStatus(b, t, model.Done)
 		t.Note, t.Result = "没有采用，改动已经退回", ""
 		t.Dropped = true
+		b.put("task", t.ID, t)
 		c.discardCopy(b, t)
 		c.notice(b, t.ChatID, fmt.Sprintf("%s 没有采用 #%d「%s」，改动已经退回", c.settings.UserName, t.Num, t.Title))
 		c.report(b, t)

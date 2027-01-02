@@ -132,6 +132,7 @@ function Settings({ page: first }) {
         ${page === '任务与权限' && html`<div class="rows">
           <div class="set"><span>放手程度<small>${s.permissionMode === 'auto' ? '后端判断能不能直接做，拿不准的问你' : '都直接做；删外部文件、推送、sudo、外发密钥仍要你点头'}</small></span><${Segments} label="放手程度" value=${s.permissionMode} onChange=${permissionMode => put({ permissionMode })} options=${[['auto', '自动判断'], ['all', '完全放行']]}/></div>
           <div class="set"><span>代码任务用独立副本<small>${s.noCopy ? '直接改你的目录，同一个目录的任务要排队' : '通过后才合进你的目录，几个任务能同时做'}</small></span><${Toggle} label="代码任务用独立副本" on=${!s.noCopy} onChange=${on => put({ noCopy: !on })}/></div>
+          <div class="set"><span>做完不用我验收<small>${s.trust ? '做完直接合进你的目录，每件都能退回' : '每件改动都等你点头才合进来'}</small></span><${Toggle} label="做完不用我验收" on=${s.trust} onChange=${trust => put({ trust })}/></div>
           <div class="set"><span>每晚整理记忆<small>夜里闲下来时，每个 bot 用自己的模型整理一遍，会花一点额度</small></span><${Toggle} label="每晚整理记忆" on=${!s.noUpkeep} onChange=${on => put({ noUpkeep: !on })}/></div>
           <div class="set"><span>互相点名上限<small>到了就停下来问你</small></span><${Stepper} label="互相点名上限" value=${s.chainLimit} max=${100} onChange=${chainLimit => put({ chainLimit })}/></div>
           <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>

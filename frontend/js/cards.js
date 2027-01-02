@@ -1,6 +1,6 @@
 // 等用户处理的卡片。处理完收成一行。
 import { html, useState, useRef } from '../vendor/preact-htm.js'
-import { store, set, act, name } from './store.js'
+import { store, set, act, name, toast } from './store.js'
 import { Markdown } from './markdown.js'
 import { Icon } from './ui.js'
 import { useAutoHeight, useFocus } from './motion.js'
@@ -16,7 +16,7 @@ const done = {
   schedule: { yes: '定好了', no: '没有定' },
   limit: { yes: '已放行', no: '已停在这里' },
   timeout: { yes: '接着做了', no: '先放着' },
-  review: { yes: '已通过', no: '已打回', merged: '已合并至', dropped: '没有采用' },
+  review: { auto: '已合进来', yes: '已通过', no: '已打回', merged: '已合并至', dropped: '没有采用' },
 }
 
 const label = { permission: '需要你点头', question: '想问你', proposal: '想写进通识', schedule: '想定时做', skill: '想共享一个技能', newbot: '想新建一个 bot', idea: '看了一圈，想到这个', limit: '先停一下', timeout: '没做完', review: '等你验收' }
@@ -33,6 +33,30 @@ export function Reply({ placeholder, action, danger, busy, need, onSend, onCance
   </form>`
 }
 
+const count = t => (t?.changes || []).reduce((n, x) => n + (x.files?.length || 0) + (x.more || 0), 0)
+
+// Undo 是「看改动」和「退回」。退过的、太久以前的不再给。
+function Undo({ t }) {
+  if (!t) return null
+  if (t.dropped) return html`<span class="of">已退回</span>`
+  return html`${t.trusted && html`<button class="link" onClick=${() => set({ modal: { type: 'changes', taskId: t.id } })}>看改动</button><button class="link" disabled=${t.merging} onClick=${() => discard(t)}>退回</button>`}`
+}
+
+const Landed = ({ t, title, box }) => html`<div class="card resolved yes landed" ref=${box}><div class="line-in">
+  <${Icon} name="check" size=${15} draw=${true}/><span class="outcome">已合进来${count(t) ? `，改了 ${count(t)} 个文件` : ''}</span><span class="of">${t?.title || title}</span><${Undo} t=${t}/></div></div>`
+
+// Digest 是放手期间的汇总：结果在最前面，替你定的和跳过的单独列出来。
+function Digest({ m, box }) {
+  const c = m.card
+  const tasks = (c.tasks || []).map(id => store.state.tasks.find(t => t.id === id)).filter(Boolean)
+  return html`<div class="card digest" ref=${box}><div class="card-in">
+    <div class="card-tag"><${Icon} name="moon" size=${13}/>${c.title}</div>
+    <div class="result"><${Markdown} text=${c.detail}/></div>
+    ${c.options?.length > 0 && html`<section><h4>要你知道的</h4><ul>${c.options.map(x => html`<li>${x}</li>`)}</ul></section>`}
+    ${tasks.length > 0 && html`<section><h4>合进来的 ${tasks.length} 件</h4>${tasks.map(t => html`<div key=${t.id} class="done-one"><span class="of">${t.title}</span><small>${count(t)} 个文件</small><${Undo} t=${t}/></div>`)}</section>`}
+  </div></div>`
+}
+
 // inChat 时卡片上面就是这个 bot 的名字。near 时正上方就是它的回复，不再重复。
 export function Card({ m, inChat, near }) {
   const c = m.card
@@ -44,11 +68,24 @@ export function Card({ m, inChat, near }) {
   const task = m.taskId && store.state.tasks.find(t => t.id === m.taskId)
   const error = c.category === 'error'
 
+  // 以后都直接合进来。这一件也一起通过。
+  const always = async () => {
+    setBusy(true)
+    if (await act('saveSettings', { settings: { ...store.state.settings, trust: true } })) {
+      await approve(task)
+      toast('以后做完直接合进来，都能退回。在设置里可以改回来', 'ok')
+    }
+    setBusy(false)
+  }
   const answer = async (yes, text = '') => {
     setBusy(true)
     await act('answer', { id: m.id, yes, text })
     setBusy(false)
   }
+
+  // 放手时直接合进来的：一行说清改了什么，后悔了点退回。
+  if (m.kind === 'review' && c.status === 'auto') return html`<${Landed} t=${task} title=${c.title} box=${box}/>`
+  if (m.kind === 'digest') return html`<${Digest} m=${m} box=${box}/>`
 
   if (c.status !== 'pending') {
     const yes = c.status === 'yes'
@@ -116,6 +153,7 @@ export function Card({ m, inChat, near }) {
         <button class="primary" disabled=${busy || !task || task.merging} onClick=${async () => { setBusy(true); await approve(task); setBusy(false) }}>${task?.merging ? '正在合并…' : '通过'}</button>
         <button disabled=${busy || !task || task.merging} onClick=${() => setRejecting(true)}>打回</button>
         ${task?.changes?.length > 0 && html`<button class="quiet" disabled=${busy || task.merging} onClick=${() => discard(task)}>不要了</button>`}
+        ${!store.state.settings.trust && html`<button class="quiet" disabled=${busy || task?.merging} title="以后做完直接合进来，不再一件件问你；随时能退回，设置里可以改回来" onClick=${always}>以后都不用问</button>`}
         ${task?.merged?.length > 0 && inChat && html`<button class="quiet" onClick=${() => set({panel:'tasks',task:task.id})}>合并记录 (${task.merged.length})</button>`}
         ${task && store.display.process && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: task.lastRun } })}>看过程</button>`}`
       break

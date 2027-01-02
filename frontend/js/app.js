@@ -6,7 +6,7 @@ import { Panel } from './panel.js'
 import { Card } from './cards.js'
 import { Dialogs } from './dialogs.js'
 import { Create } from './create.js'
-import { ConfirmHost, Toasts, Icon } from './ui.js'
+import { ConfirmHost, Toasts, Icon, confirm } from './ui.js'
 import { Items, Presence, Roll } from './motion.js'
 import { Menus } from './menu.js'
 
@@ -15,9 +15,13 @@ function Inbox() {
   useEffect(() => {
     for (const id of new Set(cards.map(c => c.chatId))) if (!store.messages[id]) load(id)
   }, [cards])
+  const reviews = cards.filter(k => k.kind === 'review')
+  const passAll = async () => {
+    if (await confirm('全部通过', `把等你验收的 ${reviews.length} 件都通过，改动合进你的目录。`, '全部通过')) for (const k of reviews) await act('approveTask', { id: k.taskId })
+  }
   const go = k => { select(k.chatId); setTimeout(() => document.getElementById(k.id)?.scrollIntoView({ block: 'center' }), 250) }
   return html`<section class="chat">
-    <header class="top"><${Unfold}/><span class="title">等你处理</span></header>
+    <header class="top"><${Unfold}/><span class="title">等你处理</span><span class="spacer"></span>${reviews.length > 1 && html`<button onClick=${passAll}>${`全部通过（${reviews.length} 件）`}</button>`}</header>
     <div class="stage"><div class="page from-top"><div class="scroller"><div class="messages"><div class="column stack">
       <${Items} items=${[...cards].reverse()} ms=${420} render=${k => {
         const m = store.messages[k.chatId]?.find(x => x.id === k.id)

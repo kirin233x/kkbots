@@ -65,6 +65,7 @@ type active struct {
 	before   []model.Change // 第一次动手前的样子
 	changes  []model.Change // 这一轮改了什么
 	compared bool           // 算出来了
+	outer    bool           // 动过文件以外的东西：推送、提权、外部工具
 	mixed    bool           // 别的成员也在同一个目录里改
 	dir      string         // 实际在哪里干活
 	origin   string         // 有独立副本时，原来的仓库
@@ -72,6 +73,19 @@ type active struct {
 
 func (a *active) stream() Stream {
 	return Stream{RunID: a.runID, ChatID: a.chatID, BotID: a.botID, TaskID: a.taskID, Text: a.visible(a.text.String()), Activity: a.doing}
+}
+
+// nothing 说确实什么文件都没改。算不准的不算。
+func (a *active) nothing() bool {
+	if !a.compared || len(a.changes) > 0 || a.outer {
+		return false
+	}
+	for _, x := range a.before {
+		if x.Dir == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *active) liveStream() Stream {
@@ -95,6 +109,9 @@ func (c *Core) tick() {
 		if n%50 == 0 || c.opt.Now != nil { // 5 秒看一次有没有到点的
 			c.due()
 			c.nightly()
+			if n%36000 == 0 {
+				c.forgetOld()
+			}
 			c.looking()
 		}
 		select {
@@ -105,6 +122,7 @@ func (c *Core) tick() {
 		c.openSayings(n%10 == 0)
 		if n%10 == 0 {
 			c.overdue()
+			c.carryOn()
 		}
 		c.mu.Lock()
 		limit := time.Duration(c.settings.TimeoutMinutes) * c.opt.Minute
@@ -174,7 +192,7 @@ func (c *Core) wake(b *batch, by string, r *model.Run) {
 	}
 	root.Count++
 	b.put("root", root.ID, root)
-	if root.Count <= root.Limit {
+	if limit := root.Limit; root.Count <= limit || c.away(r.ChatID) != nil && root.Count <= trustChain {
 		c.enqueue(b, r)
 		return
 	}
@@ -249,7 +267,7 @@ func (c *Core) schedule(b *batch) {
 			continue
 		}
 		key := c.sessionKey(r)
-		if busy[key] {
+		if busy[key] || r.After.After(c.now()) {
 			continue
 		}
 		if r.Kind == model.TaskRun {
@@ -324,7 +342,7 @@ func (c *Core) begin(b *batch, r *model.Run, bot *model.Bot, chat *model.Chat, t
 	chatCopy.Members = slices.Clone(chat.Members)
 	req := backend.Request{
 		SessionID: sessionID, Model: bot.Model, Effort: bot.Effort, Workdir: bot.Workdir, Dirs: []string{c.botDir(bot.ID)},
-		Auto: c.settings.PermissionMode == "auto",
+		Auto: c.settings.PermissionMode == "auto" && c.away(chat.ID) == nil, // 放手时应用自己把关，不让后端停下来问
 		Env: append(c.envFor(bot.Backend),
 			// 变量名不能带 TOKEN、KEY 之类的字样，有的后端会把它们从子进程里去掉。
 			"KKBOTS_URL="+c.opt.ToolURL, "KKBOTS_TICKET="+a.token, "KKBOTS_BIN="+c.opt.ToolBin),
@@ -472,12 +490,17 @@ func (o *observer) Check(call policy.Call) policy.Verdict {
 		o.c.log(o.a.runID, policy.Describe(call)+"（先让它回用户一句）")
 		return policy.Verdict{Action: policy.Deny, Reason: why}
 	}
-	v := policy.Check(call, o.env())
+	v, _ := o.c.pass(o.a, call, policy.Check(call, o.env()))
 	line := policy.Describe(call)
 	if v.Action == policy.Deny {
 		line += "（已拒绝：" + v.Reason + "）"
 	}
 	o.c.log(o.a.runID, line)
+	if v.Action != policy.Deny && (v.Action == policy.Ask || policy.Outside(call) || v.Mutates && policy.Beyond(call, o.env())) {
+		o.c.mu.Lock()
+		o.a.outer = true
+		o.c.mu.Unlock()
+	}
 	// 授权时也可能改东西，一并留底。
 	if v.Mutates && v.Action != policy.Deny || v.Action == policy.Ask {
 		o.c.remember(o.a)
@@ -513,6 +536,15 @@ type decision struct {
 
 func (o *observer) Confirm(ctx context.Context, call policy.Call, v policy.Verdict) (bool, string) {
 	c := o.c
+	c.mu.Lock()
+	off := c.away(o.a.chatID) != nil
+	c.mu.Unlock()
+	if off && v.Category == "" { // 后端自己想问的，用户已经放手了
+		return true, ""
+	}
+	if w, ok := c.pass(o.a, call, v); ok {
+		return w.Action == policy.Allow, w.Reason
+	}
 	ch := make(chan decision, 1)
 	var id string
 	err := c.do(func(b *batch) error {
@@ -603,6 +635,13 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 				b.put("task", t.ID, t)
 			}
 		}
+		// 每个目录都留了底、比过了，一个文件都没变，就没什么要验收的。
+		if a.nothing() {
+			r.Changed = false
+			if t != nil && len(t.Changes) == 0 {
+				t.Changed = false
+			}
+		}
 		if t != nil && t.Copy != nil && a.compared && len(a.changes) == 0 {
 			t.Changes = nil // 改了又改回去了
 		}
@@ -625,7 +664,7 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 			}
 		case errors.Is(cause, errTimeout):
 			r.Status = model.Stopped
-			if t != nil {
+			if t != nil && !c.retry(b, r, t, "") {
 				c.setStatus(b, t, model.Waiting)
 				m := c.message(r.ChatID, r.BotID, model.Timeout, "")
 				m.TaskID, m.RunID, m.RootID = t.ID, r.ID, r.RootID
@@ -652,6 +691,9 @@ func (c *Core) finish(a *active, res backend.Result, err error, cause error) {
 
 func (c *Core) fail(b *batch, r *model.Run, t *model.Task, err error) {
 	r.Status, r.Error = model.Failed, err.Error()
+	if c.retry(b, r, t, err.Error()) {
+		return
+	}
 	m := c.message(r.ChatID, r.BotID, model.Timeout, "")
 	m.RunID, m.RootID = r.ID, r.RootID
 	m.Card = &model.Card{Title: "这次没跑成，要重试吗？", Detail: err.Error(), Category: "error"}
@@ -750,8 +792,12 @@ func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
 	if m, err := c.st.Message(from); err == nil {
 		title = mention.TrimLead(m.Text, c.members(c.chats[r.ChatID]))
 	}
-	if title == "" {
-		title = reply
+	did := reply
+	if t := c.away(r.ChatID); t != nil && t.Run == r.ID {
+		did = t.Final
+	}
+	if line := plainLine(did); title == "" || line != "" && handsOff(title) {
+		title = line // 「我睡了直接搞」当不了标题，用它自己说做了什么
 	}
 	if title == "" {
 		title = c.botName(r.BotID) + " 改动了东西"
@@ -781,7 +827,14 @@ func (c *Core) autoTask(b *batch, a *active, r *model.Run, reply string) {
 	c.reviewCard(b, r, t)
 }
 
+// reviewCard 请用户验收。用户放了手的不出卡片，carryOn 会直接合进来。
 func (c *Core) reviewCard(b *batch, r *model.Run, t *model.Task) {
+	if !c.waived(t.ChatID) {
+		c.cardFor(b, r, t)
+	}
+}
+
+func (c *Core) cardFor(b *batch, r *model.Run, t *model.Task) {
 	for _, card := range c.cardList() {
 		if card.TaskID == t.ID && card.Kind == model.Review {
 			return
@@ -814,7 +867,7 @@ func (c *Core) report(b *batch, done *model.Task) {
 	fresh := false
 	var lines []string
 	for _, t := range list {
-		if statuses[t.ID] != t.Status || t.Status == model.Todo && !stopped(t) || t.Status == model.Doing {
+		if statuses[t.ID] != t.Status || t.Status == model.Todo && !stopped(t) || t.Status == model.Doing || t.Status == model.InCheck && c.waived(t.ChatID) && !c.carded(t.ID) {
 			return
 		}
 		fresh = fresh || !t.Reported && !stopped(t) // 只剩用户自己停掉的，不用汇报
@@ -831,8 +884,12 @@ func (c *Core) report(b *batch, done *model.Task) {
 		t.Reported = true
 		b.put("task", t.ID, t)
 	}
+	ending := "请向用户汇总，说清楚哪些还没验收。除非确实要返工，不要再点名成员。"
+	if c.away(done.ChatID) != nil {
+		ending = "完成的都已经合进用户的目录。对照用户的原话，还有没做的就马上接着派，不要停下来汇报；全都做完、检查过了，就运行 all_done。"
+	}
 	c.wake(b, done.Assignee, &model.Run{BotID: boss, ChatID: done.ChatID, RootID: done.RootID, Kind: model.ReportRun,
-		Note: "你派出的任务都有结果了：\n" + strings.Join(lines, "\n") + "\n\n请向用户汇总，说清楚哪些还没验收。除非确实要返工，不要再点名成员。"})
+		Note: "你派出的任务都有结果了：\n" + strings.Join(lines, "\n") + "\n\n" + ending})
 }
 
 func clip(s string, n int) string {

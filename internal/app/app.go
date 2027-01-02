@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kirin233x/kkbots/internal/awake"
 	"github.com/kirin233x/kkbots/internal/backend"
 	"github.com/kirin233x/kkbots/internal/backend/antigravity"
 	"github.com/kirin233x/kkbots/internal/backend/claude"
@@ -98,6 +99,7 @@ func Open() (*App, error) {
 	}
 	c, err := core.Open(core.Options{
 		Copies:  copies,
+		Awake:   new(awake.Keeper).Set,
 		DataDir: dir, Backends: backends, BaseEnv: baseEnv(), Workdir: workdir,
 		ToolBin: bin, ToolURL: "http://" + listener.Addr().String(), Minute: time.Minute,
 	})

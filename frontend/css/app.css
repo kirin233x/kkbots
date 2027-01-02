@@ -825,6 +825,24 @@ input.asked { width: 100%; height: 36px; margin-top: 12px; padding: 0 12px; bord
 .mic.on { color: var(--accent-text); background: var(--tint-2); }
 .mic.on::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: .18; transform: scale(calc(1 + var(--level) * .6)); transition: transform .12s linear; pointer-events: none; }
 
+/* ---- 放手 ---- */
+.trusting { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; margin-right: 4px; background: var(--tint-2); color: var(--accent-text); font-size: var(--f2); font-weight: 500; }
+.trusting:hover:not(:disabled) { background: var(--tint-2); }
+.trusting span { font-weight: 400; opacity: .8; border-left: var(--hair) solid currentColor; padding-left: 8px; }
+.landed .line-in { flex-wrap: wrap; }
+.landed .of { flex: 0 1 auto; min-width: 0; }
+.link { min-height: 28px; }
+.digest { background: var(--sheet); box-shadow: var(--float); }
+.digest .card-tag { color: var(--accent-text); display: flex; align-items: center; gap: 6px; }
+.digest .card-tag::before { display: none; }
+.digest .result { max-height: none; }
+.digest section { border-top: var(--hair) solid var(--line); margin-top: 12px; padding-top: 12px; }
+.digest h4 { margin: 0 0 4px; font-size: var(--f2); font-weight: 500; }
+.digest ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--f2); line-height: 1.7; }
+.done-one { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: var(--f2); }
+.done-one .of { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.done-one small { color: var(--muted); font-size: var(--f1); flex: none; }
+
 /* ---- 搜聊天 ---- */
 .found h4 { margin: 12px 12px 4px; font-size: var(--f1); font-weight: 500; color: var(--muted); }
 .found .hit { display: block; height: auto; padding: 8px 12px; white-space: normal; text-align: left; }

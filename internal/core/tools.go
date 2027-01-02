@@ -171,6 +171,9 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		b.put("task", t.ID, t)
 		return "已更新", nil
 
+	case "all_done":
+		return c.allDone(b, r, chat, bot, text)
+
 	case "tell_task", "stop_task":
 		var t *model.Task
 		for _, x := range c.tasks {
@@ -227,6 +230,10 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		q := strings.TrimSpace(in.Question)
 		if q == "" {
 			return "", errors.New("question 不能为空")
+		}
+		if c.away(chat.ID) != nil {
+			c.jot(b, chat.ID, bot.Name+" 本来想问你："+q)
+			return "用户放手了，不会回答。你自己选最稳妥、能退回的做法接着做，把怎么定的写进最后的汇总。", nil
 		}
 		m := c.message(chat.ID, bot.ID, model.Question, "")
 		m.RunID, m.TaskID, m.RootID = r.ID, r.TaskID, r.RootID

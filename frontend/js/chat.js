@@ -25,12 +25,20 @@ function Header({ c }) {
     ${b && html`<button class="brain-tag" title="换模型和思考强度" onClick=${() => set({ modal: { type: 'bot', id: b.id, tab: 'profile' } })}>${brainText(b, true)}</button>`}
     <span class="spacer"></span>
     <${QuotaTag} ids=${c.members}/>
+    <${Trust} c=${c}/>
     <button class="tool" data-tip="开个新话题，这里的聊天留着" aria-label="新话题" disabled=${!c.lastSeq} onClick=${() => newTopic(c)}><${Icon} name="topic"/></button>
     <button class="tool" data-tip="任务" aria-label="任务" aria-pressed=${store.panel === 'tasks'} onClick=${() => toggle('tasks')}>
       <${Icon} name="tasks"/>${open ? html`<${Roll} cls="count" text=${String(open)}/>` : null}
     </button>
     <button class="tool" data-tip="详情" aria-label="详情" aria-pressed=${store.panel === 'info'} onClick=${() => toggle('info')}><${Icon} name="info"/></button>
   </header>`
+}
+
+// Trust 是放手的开关。开着时说清楚现在是什么状态，点一下收回。
+function Trust({ c }) {
+  const on = store.state.trusts?.[c.id]
+  return on ? html`<button class="trusting" aria-pressed="true" title="不问你、不用验收，做完直接合进来，都能退回。点一下收回" onClick=${() => act('setTrust', { chatId: c.id, yes: false })}><${Icon} name="moon" size=${14}/>放手中<span>收回</span></button>`
+    : html`<button class="tool" data-tip="放手：不问你，做完直接合进来，给你一份汇总" aria-label="放手" aria-pressed="false" onClick=${() => act('setTrust', { chatId: c.id, yes: true })}><${Icon} name="moon"/></button>`
 }
 
 // Unfold 只在侧栏收起（或窗口很窄）时出现。

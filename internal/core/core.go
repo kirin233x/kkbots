@@ -32,6 +32,7 @@ type Options struct {
 	Workdir  string           // 默认工作目录
 	Copies   string           // 任务的独立副本放哪，空表示数据目录旁边
 	Now      func() time.Time // 测试里换成假的时钟
+	Awake    func(on bool)    // 有活在做时不让电脑睡着，可以为空
 	// Minute 是任务超时的时间单位，测试里调短。
 	Minute time.Duration
 }
@@ -88,6 +89,7 @@ type State struct {
 	Looks    []Look                   `json:"looks"`
 	Quotas   map[string]backend.Quota `json:"quotas"` // 后端 → 现在这个账号的额度，没查过就没有
 	Logins   map[string]Login         `json:"logins"`
+	Trusts   map[string]Trust         `json:"trusts"` // 正在放手的会话
 	Cards    []PendingCard            `json:"cards"`
 	Settings model.Settings           `json:"settings"`
 	Backends []BackendInfo            `json:"backends"`
@@ -128,6 +130,7 @@ type Core struct {
 	folders  map[string]*model.Folder
 	upkeeps  map[string]*upkeep
 	looks    map[string]*look
+	trusts   map[string]*trust
 	accounts map[string]*model.Account
 	usages   map[string]*usage
 	quotas   map[string]backend.Quota // 后端/账号 → 最近一次的额度
@@ -167,7 +170,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, accounts: map[string]*model.Account{}, usages: map[string]*usage{}, quotas: map[string]backend.Quota{}, logins: map[string]*login{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, trusts: map[string]*trust{}, accounts: map[string]*model.Account{}, usages: map[string]*usage{}, quotas: map[string]backend.Quota{}, logins: map[string]*login{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -182,6 +185,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "routine", func(v model.Routine) { c.routines[v.ID] = &v }),
 		store.Load(st, "account", func(v model.Account) { c.accounts[v.ID] = &v }),
 		store.Load(st, "usage", func(v usage) { c.usages[v.ID] = &v }),
+		store.Load(st, "trust", func(v trust) { c.trusts[v.ChatID] = &v }),
 		store.Load(st, "look", func(v look) { c.looks[v.BotID] = &v }),
 		store.Load(st, "upkeep", func(v upkeep) { c.upkeeps[v.BotID] = &v }),
 		store.Load(st, "folder", func(v model.Folder) { c.folders[v.ID] = &v }),
@@ -249,6 +253,9 @@ func (c *Core) Close() {
 		cancel()
 	}
 	c.mu.Unlock()
+	if c.opt.Awake != nil {
+		c.opt.Awake(false)
+	}
 	close(c.stop)
 	done := make(chan struct{})
 	go func() { c.wg.Wait(); close(done) }()
@@ -543,7 +550,7 @@ func (c *Core) cardList() []*PendingCard {
 }
 
 func (c *Core) snapshot() State {
-	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Looks: []Look{}, Quotas: map[string]backend.Quota{}, Logins: map[string]Login{}, Settings: c.settings, DataDir: c.opt.DataDir}
+	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Looks: []Look{}, Quotas: map[string]backend.Quota{}, Logins: map[string]Login{}, Trusts: map[string]Trust{}, Settings: c.settings, DataDir: c.opt.DataDir}
 	for _, v := range c.bots {
 		s.Bots = append(s.Bots, *v)
 	}
@@ -575,6 +582,11 @@ func (c *Core) snapshot() State {
 	for id := range c.opt.Backends {
 		if q, ok := c.quotas[c.quotaKey(id)]; ok {
 			s.Quotas[id] = q
+		}
+	}
+	for id, t := range c.trusts {
+		if t.On {
+			s.Trusts[id] = Trust{Since: t.Since, Notes: len(t.Notes)}
 		}
 	}
 	for key, l := range c.logins {

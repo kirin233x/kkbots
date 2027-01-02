@@ -188,3 +188,20 @@ func TestReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestBeyond(t *testing.T) {
+	e := Env{Workdir: "/w", DataDir: "/d", BotDir: "/d/bots/a", Home: "/h"}
+	for cmd, want := range map[string]bool{"npm test": false, "echo x > /w/a": false, "echo x > /other/a": true, "cp a ~/Desktop/b": true, "make >/dev/null": false, "touch /tmp/x": false, "echo 1/2 && make": false} {
+		if Beyond(Call{Tool: "Bash", Command: cmd}, e) != want {
+			t.Errorf("%s", cmd)
+		}
+	}
+	if !Beyond(Call{Tool: "Write", Path: "/x/y"}, e) || Beyond(Call{Tool: "Write", Path: "y"}, e) {
+		t.Error("写文件的工具")
+	}
+	for cmd, want := range map[string]bool{"git push": true, "npm publish": true, "go test ./...": false, "curl -X POST http://a": true, "curl http://a": false, "cat highlight.js": false} {
+		if Outside(Call{Command: cmd}) != want {
+			t.Errorf("%s", cmd)
+		}
+	}
+}

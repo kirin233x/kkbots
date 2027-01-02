@@ -98,6 +98,8 @@ func (u *UI) call(method string, in request) (any, error) {
 			return nil, err
 		}
 		return nil, u.Host.OpenFile(path)
+	case "setTrust":
+		return nil, c.SetTrust(in.ChatID, in.Yes)
 	case "stop":
 		return nil, c.Stop(in.ChatID)
 	case "read":

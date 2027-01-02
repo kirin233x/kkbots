@@ -7,7 +7,10 @@ import (
 )
 
 func TestMergeReviewSurvivesRestart(t *testing.T) {
-	h := setup(t, func(c call) (string, error) { writes(c, "b.txt"); return "处理结果", nil })
+	h := setup(t, func(c call) (string, error) {
+		writes(c, "b"+newID("")+".txt")
+		return "处理结果", nil
+	})
 	h.send("@开发 写一个示例")
 	h.idle()
 	h.send("@开发 生成示例")

@@ -77,7 +77,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 # 任务
 
 - 马上能答的直接回复。
-- 收到耗时请求先用一句话说明准备做什么，再使用工具。你自己几分钟内能做完的事直接做，包括改文件。改了东西应用会自动记成任务交给用户验收，不用你先建。
+- 收到耗时请求先用一句话说明准备做什么，再使用工具。你自己几分钟内能做完的事直接做，包括改文件。改了东西应用会自动记下来给用户看，不用你先建。
 - 要派给别的成员，或者很费时间需要放到后台的事，才用 create_task。任务由应用在后台叫起执行者。
 - 改过东西的任务由用户验收，你没有权力标为完成。
 - 不确定、要用户拍板时用 ask_user，问完就结束本轮，用户回答后应用会再叫你。用户看得到问题卡片，不用再说一遍「我问你了」，没别的要说就只回复 [静默]。
@@ -115,6 +115,9 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 # 回复
 
 - 用中文，除非用户用别的语言。直接说结果，简短。`, dir)
+	if t := c.away(chat.ID); t != nil {
+		p("%s", c.trustRules(t))
+	}
 	return b.String()
 }
 
@@ -149,6 +152,10 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 				continue
 			}
 			text = "（" + m.Text + "）"
+		case model.Digest:
+			if m.Card != nil {
+				text = "（放手期间的汇总）" + clip(m.Card.Detail, 3000)
+			}
 		case model.Question:
 			if m.Card != nil {
 				text = "问用户：" + m.Card.Title

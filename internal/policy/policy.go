@@ -668,3 +668,34 @@ func Describe(c Call) string {
 	}
 	return "使用工具 " + c.Tool
 }
+
+// Outside 说这次调用可能动了文件以外的东西：外部工具、推送、往网上发数据。这些比较文件看不出来。
+func Outside(c Call) bool {
+	return kindOf(c.Tool) == kExternal || outsideWords.MatchString(c.Command)
+}
+
+var outsideWords = regexp.MustCompile(`\b(push|publish|deploy|release|scp|rsync|ssh|sftp|docker|kubectl|terraform|aws|gcloud|gh|systemctl|launchctl|crontab|kill|pkill|psql|mysql|redis-cli|osascript)\b|\bcurl\b.*(-X|-d|--data|-F|-T)`)
+
+var absolute = regexp.MustCompile(`(?:^|[\s'"=>(])(~?/[^\s'";|&)]+)`)
+
+// Beyond 说这次改动碰到了工作目录以外的地方。那里没有留底，比不出来。
+func Beyond(c Call, e Env) bool {
+	paths := []string{c.Path}
+	for _, x := range c.Edits {
+		paths = append(paths, x.Path)
+	}
+	for _, m := range absolute.FindAllStringSubmatch(c.Command, -1) {
+		paths = append(paths, m[1])
+	}
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		p = resolve(p, e.Workdir, e)
+		if p == "" || within(p, e.Workdir) || within(p, e.BotDir) || strings.HasPrefix(p, "/dev/") || strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/bin/") || strings.HasPrefix(p, "/opt/homebrew/") || within(p, "/tmp") || within(p, "/private/tmp") {
+			continue
+		}
+		return true
+	}
+	return false
+}

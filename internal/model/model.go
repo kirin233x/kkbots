@@ -70,6 +70,7 @@ const (
 	Schedule   MessageKind = "schedule" // 提议一个定时任务
 	ShareSkill MessageKind = "skill"    // 提议把自己的技能给大家用
 	NewBot     MessageKind = "newbot"   // 提议新建一个 bot
+	Digest     MessageKind = "digest"   // 放手期间做了什么
 	Idea       MessageKind = "idea"     // 主动看一圈之后的建议
 	Limit      MessageKind = "limit"
 	Timeout    MessageKind = "timeout"
@@ -82,6 +83,7 @@ const (
 	CardYes     = "yes"
 	CardNo      = "no"
 	CardExpired = "expired"
+	CardAuto    = "auto"    // 用户放手了，直接合进来的
 	CardDropped = "dropped" // 不要这次的改动
 )
 
@@ -94,8 +96,9 @@ type Card struct {
 	Options  []string `json:"options,omitempty"`
 	Answer   string   `json:"answer,omitempty"`
 	Routine  *Routine `json:"routine,omitempty"`
-	Soul     string   `json:"soul,omitempty"` // 提议的新 bot 的人格
-	Ask      string   `json:"ask,omitempty"`  // 建议交给它做时的说明
+	Soul     string   `json:"soul,omitempty"`  // 提议的新 bot 的人格
+	Ask      string   `json:"ask,omitempty"`   // 建议交给它做时的说明
+	Tasks    []string `json:"tasks,omitempty"` // 汇总里的几件事
 }
 
 // Routine 是定时任务。Every、Date、Days+Time 三选一。
@@ -209,6 +212,7 @@ type Task struct {
 	Copy        *Copy      `json:"copy,omitempty"`    // 在独立副本里做
 	Routine     string     `json:"routine,omitempty"` // 哪个定时任务建的
 	Dropped     bool       `json:"dropped,omitempty"` // 用户没有采用，改动退回了
+	Trusted     bool       `json:"trusted,omitempty"` // 用户事先放了手，没有逐个看，还能退回
 	InPlace     bool       `json:"inPlace,omitempty"` // 建不了副本，直接在原目录做
 	Merging     bool       `json:"merging,omitempty"` // 正在合进去或退回来，只在界面快照里有
 	Created     time.Time  `json:"created"`
@@ -254,6 +258,8 @@ type Run struct {
 	Status    RunStatus `json:"status"`
 	Note      string    `json:"note,omitempty"` // 给 bot 的附加说明
 	Attempt   int       `json:"attempt,omitempty"`
+	Tries     int       `json:"tries,omitempty"` // 放手时自己重试了几次
+	After     time.Time `json:"after,omitzero"`  // 到这时候才开工
 	Asks      []string  `json:"asks,omitempty"`  // 要回的是哪几条；对话轮次里有，说明已经先回过了
 	Greet     bool      `json:"greet,omitempty"` // 用户在等，动手之前先回一句
 	Error     string    `json:"error,omitempty"`
@@ -297,6 +303,7 @@ type Settings struct {
 	UserName       string            `json:"userName"`
 	NoCopy         bool              `json:"noCopy"`             // 代码任务也直接在原目录里做
 	NoUpkeep       bool              `json:"noUpkeep"`           // 不要每晚整理记忆
+	Trust          bool              `json:"trust"`              // 做完直接合进来，不用逐个验收
 	Theme          string            `json:"theme"`              // "system"、"dark"、"light"
 	Accounts       map[string]string `json:"accounts,omitempty"` // 后端 → 正在用的账号，没有就是默认那份
 }

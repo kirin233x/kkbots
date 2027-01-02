@@ -12,11 +12,12 @@ internal/policy      工具调用分类：放行 / 要问 / 拒绝，以及是�
 internal/core        引擎：路由、排队、上限、任务状态、记忆、重启恢复。不依赖 Wails
 internal/core        另外：copies.go 副本和验收，files.go 附件，routines.go 定时，skills.go 技能，upkeep.go 整理记忆，
                      topics.go 话题和文件夹，packs.go 模板和导入导出，looks.go 主动看一圈，accounts.go 额度、用量和账号，
-                     saying.go bot 说的话怎么进聊天、先开口再动手，aside.go 忙的时候抽空回话，search.go 搜索
+                     saying.go bot 说的话怎么进聊天、先开口再动手，aside.go 忙的时候抽空回话，trust.go 放手，search.go 搜索
 internal/change      留底、副本、差异、合并和退回（用 git 命令）
 internal/backend     后端接口；claude、codex、antigravity、dsh、demo（脚本假后端，测试和演示用）；acp（ACP 收发）和 gate（授权口）是几个后端共用的
 internal/web         界面接口（HTTP + 事件流）和静态页面；bot 命令行工具的接口也在这里
 internal/app         把引擎、后端、接口装起来，两种入口共用
+internal/awake        有活在做时不让电脑自动睡眠
 internal/voice       启动语音助手、转发它听到的字；助手本身是 mac/listen.swift
 internal/lock        同一个数据目录只让一个进程干活
 internal/fakellm     假的模型接口，端到端测试用
