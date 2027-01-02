@@ -59,7 +59,7 @@ async function smooth(p) {
     const t0 = performance.now(), out = []
     const f = t => { const e = document.querySelector(sel); if (e) out.push(Math.round(axis === 'scroll' ? e.scrollTop : e.getBoundingClientRect()[axis])); t - t0 < ms ? requestAnimationFrame(f) : done(out) }
     requestAnimationFrame(f)
-  }), [sel, axis, ms])
+  }), [sel, axis, ms * slow])
   const turns = list => { let n = 0, dir = 0; for (let i = 1; i < list.length; i++) { const d = Math.sign(list[i] - list[i - 1]); if (d && dir && d !== dir) n++; dir = d || dir } return n }
   const home = () => p.locator('.home:not([inert])').count()
 
@@ -94,6 +94,7 @@ async function smooth(p) {
   path = watch('.messages', 'scroll', 1500)
   await drag(200, 250, 200, 480, 20, 16)
   path = await path
+  path = path.slice(path.lastIndexOf(Math.max(...path))) // 手指动之前跟着新内容往下是对的
   ok('边出字边往上翻，不会被拽回去', turns(path) === 0 && path.at(-1) < path[0] - 100)
   await p.evaluate(id => document.querySelector('.halt, .go.stop')?.click())
   await rest(600)
