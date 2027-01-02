@@ -185,6 +185,37 @@ const tests = {
       (await p.locator('.task.open .task-title').innerText()).includes('改一下说明') && (await p.locator('.task').count()) === 3,
     )
   },
+  // 切换会话后立即输入，以及切走后上一条消息才返回失败，不能串草稿和收件人。
+  async switchChat({ p, send, idle, ok }) {
+    const box = p.locator('.composer textarea')
+    const dm = p.locator('.row:has-text("开发")').first()
+    const group = p.locator('.row:has-text("工作群")').first()
+    await box.fill('群聊草稿')
+    await dm.click()
+    const [request] = await Promise.all([p.waitForRequest('**/api/send'), send('只发给开发')])
+    ok('刚切换就发出的消息只进私聊', request.postDataJSON().chatId.startsWith('dm-'))
+    await idle()
+    let resume
+    const pending = new Promise(resolve => { resume = resolve })
+    await p.route('**/api/send', async route => {
+      await pending
+      await route.fulfill({ json: { ok: false, error: '模拟发送失败' } })
+    }, { times: 1 })
+    try {
+      await Promise.all([p.waitForRequest('**/api/send'), send('私聊未发送')])
+      await group.click()
+      ok('群聊只有原来的草稿', await box.inputValue() === '群聊草稿' && !await p.locator('.turn.mine').count())
+      await send('群里的另一条')
+      await p.waitForSelector('.turn.mine:has-text("群里的另一条")')
+      await box.fill('群里新写的字')
+    } finally {
+      resume()
+    }
+    await p.waitForSelector('.toast:has-text("模拟发送失败")')
+    ok('私聊发送失败不覆盖群里新写的字', await box.inputValue() === '群里新写的字')
+    await dm.click()
+    ok('失败内容只恢复到原来的私聊', await box.inputValue() === '私聊未发送')
+  },
   // 记忆整理：现在整理、看改了什么、撤销
   async memory({ p, send, idle, ok }) {
     await p.locator('.row').nth(2).click()
@@ -199,7 +230,7 @@ const tests = {
     const text = () => p.inputValue('.modal textarea.file')
     const before = await text()
     await p.click('button:has-text("现在整理")')
-    await p.waitForSelector('.upkeep-diff')
+    await p.waitForSelector('.upkeep-diff .plus')
     ok('整理后写进去，原来的还在', (await text()).includes('先看结论') && (await text()).includes('提交信息用中文'))
     ok('看得到加了什么', (await p.locator('.upkeep-diff .plus').innerText()).includes('先看结论'))
     await p.locator('.modal textarea.file').press('End')
