@@ -236,7 +236,7 @@ final class Store {
         id == "user" ? state?.settings.userName ?? "我" : id == "system" ? "系统" : bot(id)?.name ?? (id.hasPrefix("b") && id.count > 6 ? "已删除的 bot" : id)
     }
 
-    func name(chat id: String) -> String { chat(id)?.name ?? "" }
+    func chatName(_ id: String) -> String { chat(id)?.name ?? "" }
 
     /// 话题要带上它属于谁。
     func title(_ c: Chat) -> String { chat(c.parent).map { $0.name + " · " + c.name } ?? c.name }

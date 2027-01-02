@@ -162,11 +162,13 @@ final class ChatController: UIViewController, UITableViewDelegate, UIGestureReco
         else if trusted { sub = "放手中" }
         else if c.isGroup {
             let a = store.activity(c)
-            (sub, tone) = a.caption.isEmpty ? (c.parent.isEmpty ? c.members.map(store.name).joined(separator: "、") : store.name(chat: c.parent) + "的话题", .plain) : (a.caption, a.tone)
+            if !a.caption.isEmpty { sub = a.caption; tone = a.tone }
+            else if c.parent.isEmpty { sub = c.members.map { store.name($0) }.joined(separator: "、") }
+            else { sub = store.chatName(c.parent) + "的话题" }
         } else if let run {
             sub = Status.doing(run, store.streams) ?? "在想"
             tone = .run
-        } else { sub = c.parent.isEmpty ? store.bot(c.members.first ?? "")?.intro ?? "" : store.name(chat: c.parent) + "的话题" }
+        } else { sub = c.parent.isEmpty ? store.bot(c.members.first ?? "")?.intro ?? "" : store.chatName(c.parent) + "的话题" }
         titles.set(c.name, sub, tone)
     }
 

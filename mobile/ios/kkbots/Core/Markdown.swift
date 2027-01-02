@@ -176,7 +176,7 @@ enum Markdown {
     }
 
     private static let fenceStart = re(#"(?m)^\s*```"#)
-    private static let loneRe = re(#"(^|\n)\s*([-*+]|\d+\.?|#{1,4}|>|`{1,2})$"#)
+    private static let loneRe = re(#"(^|\n)\s*([-*+]|\d+\.?|#{1,4}|>|`{1,2})[ ]*$"#)
 
     /// 还在往下写的：没写完的记号先藏着，写到一半的补上另一半，免得星号和竖线一闪一闪。
     static func mend(_ s: String) -> String {

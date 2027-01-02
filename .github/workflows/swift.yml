@@ -2,7 +2,7 @@ name: swift
 on:
   push:
     branches: [main, "claude/**"]
-    paths: ['mobile/ios/**', 'scripts/check-ios.sh', '.github/workflows/swift.yml']
+    paths: ['mobile/ios/**', 'e2e/phone/native*', 'e2e/phone/native/**', 'scripts/check-ios.sh', '.github/workflows/swift.yml']
   workflow_dispatch:
 concurrency:
   group: swift-${{ github.ref }}
@@ -14,3 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/check-ios.sh
+  core: # 不带界面的那部分对着演示电脑真跑一遍
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: node e2e/phone/native.js

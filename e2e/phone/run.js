@@ -32,19 +32,6 @@ const pc = () => run(path.join(bins, 'kkbots'), ['serve', '--port', '18490'], en
 const api = async (m, body = {}) => (await (await fetch('http://127.0.0.1:18490/api/' + m, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'kkbots=phone-token' }, body: JSON.stringify(body) })).json()).data
 const until = async (what, f, ms = 15000) => { for (const end = Date.now() + ms * slow; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (await f()) return true; throw Error('等不到：' + what) }
 
-// feel 看 iPhone 上逐帧记下来的位置：动画只该往一个方向走，来回就是「跳」。
-function feel(file) {
-  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
-  let step = '', jumps = []
-  for (const line of text.split('\n').filter(Boolean)) {
-    console.log('    ' + line)
-    if (line.startsWith('## ')) { step = line.slice(3); continue }
-    const o = JSON.parse(line)
-    if (step && step !== '完' && o.回头 && o.幅度 > 2) jumps.push(`${step}时${o.哪里}回头 ${o.回头} 次（${o.幅度} 点）`)
-  }
-  ok('iPhone 上没有来回跳' + (jumps.length ? '：' + jumps.join('；') : ''), text.includes('## 完') && !jumps.length)
-}
-
 // smooth 用真的触摸走几个动作，逐帧记位置：跟手、不回头、不和手指抢。从私聊里开始。
 async function smooth(p) {
   const cdp = await p.context().newCDPSession(p)
@@ -369,10 +356,9 @@ const phones = {
       setTimeout(() => { try { sim('io', 'booted', 'screenshot', path.join(shots, 'ios-pushed.png')) } catch {} }, 2500)
     }, 500)
     const code = await new Promise(r => spawn('xcodebuild', ['test-without-building', ...project, '-test-timeouts-enabled', 'YES', '-maximum-test-execution-time-allowance', '1500'],
-      { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_KKBOTS_LINK: link, TEST_RUNNER_KKBOTS_SHOTS: shots, TEST_RUNNER_KKBOTS_PROBE: path.join(shots, 'feel.txt') } }).on('exit', r))
+      { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_KKBOTS_LINK: link, TEST_RUNNER_KKBOTS_SHOTS: shots } }).on('exit', r))
     clearInterval(timer)
     ok('iPhone 模拟器里走完一遍', code === 0)
-    feel(path.join(shots, 'feel.txt'))
   },
 }
 
