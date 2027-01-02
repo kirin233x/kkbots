@@ -220,3 +220,38 @@ func TestStoppedAndSilent(t *testing.T) {
 	}
 	_ = backend.Tokens{}
 }
+
+// 回复某一条：没点名就找那条的作者，原话带给它；选中哪句就带哪句。
+func TestReplyTo(t *testing.T) {
+	h := setup(t, func(c call) (string, error) { return c.bot + "说：第一点。第二点。", nil })
+	g := h.group().ID
+	must(t, h.c.Send(g, "@助理 说两点"))
+	h.idle()
+	s := h.says(g)
+	must(t, h.c.Reply(g, "这个不对", s[1].ID, "第二点。"))
+	h.idle()
+	if w := h.who(); w[len(w)-1] != "助理" {
+		t.Fatal("没点名应该找写那条的人", w)
+	}
+	last := h.f.calls[len(h.f.calls)-1].req
+	if !strings.Contains(last.Prompt, "（回复 助理 说的：「第二点。」）这个不对") {
+		t.Fatal(last.Prompt)
+	}
+	if m := h.says(g)[2]; m.ReplyTo != s[1].ID || m.Quote != "第二点。" {
+		t.Fatal(m)
+	}
+	must(t, h.c.Reply(g, "@开发 你看呢", s[1].ID, ""))
+	h.idle()
+	if w := h.who(); w[len(w)-1] != "开发" || !strings.Contains(h.f.calls[len(h.f.calls)-1].req.Prompt, "助理说：第一点。第二点。") {
+		t.Fatal("点了名就听点名的", w)
+	}
+	// 回复自己的话，还是找主管。
+	must(t, h.c.Reply(g, "补充一下", s[0].ID, ""))
+	h.idle()
+	if w := h.who(); w[len(w)-1] != "主管" {
+		t.Fatal(w)
+	}
+	if h.c.Reply(g, "x", "没有", "") == nil || h.c.Reply("dm-"+h.bot("开发").ID, "x", s[1].ID, "") == nil {
+		t.Fatal("别的会话的、没有的，不能回")
+	}
+}

@@ -27,6 +27,11 @@ func (c *Core) members(chat *model.Chat) []mention.Member {
 
 // Send 发一条用户消息。@某个 bot 由它回答，@所有人 每个都回答，没有 @ 由主 bot 回答。
 func (c *Core) Send(chatID, text string, files ...string) error {
+	return c.Reply(chatID, text, "", "", files...)
+}
+
+// Reply 回复某一条消息。quote 是用户在那条里选中的话，空着就取开头。
+func (c *Core) Reply(chatID, text, replyTo, quote string, files ...string) error {
 	text = strings.TrimSpace(text)
 	if text == "" && len(files) == 0 {
 		return errors.New("消息是空的")
@@ -42,6 +47,13 @@ func (c *Core) Send(chatID, text string, files ...string) error {
 		}
 		m := c.message(chatID, model.UserID, model.Text, text)
 		m.RootID, m.Files = m.ID, attached
+		about, err := c.quoted(chatID, replyTo, quote)
+		if err != nil {
+			return err
+		}
+		if about != nil {
+			m.ReplyTo, m.Quote = about.ID, about.Quote
+		}
 		var targets []string
 		if chat.Kind == model.Direct {
 			targets = chat.Members
@@ -52,6 +64,8 @@ func (c *Core) Send(chatID, text string, files ...string) error {
 				targets = chat.Members
 			case len(res.IDs) > 0:
 				targets = res.IDs
+			case about != nil && slices.Contains(chat.Members, about.Sender):
+				targets = []string{about.Sender} // 没点名时，回谁的话就找谁
 			case chat.Leader != "":
 				targets = []string{chat.Leader}
 			}

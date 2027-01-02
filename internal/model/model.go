@@ -93,6 +93,7 @@ type Card struct {
 	Title    string   `json:"title"`
 	Detail   string   `json:"detail"`
 	Category string   `json:"category,omitempty"`
+	Always   string   `json:"always,omitempty"` // 能选「总是允许」时，说清是什么范围
 	Options  []string `json:"options,omitempty"`
 	Answer   string   `json:"answer,omitempty"`
 	Routine  *Routine `json:"routine,omitempty"`
@@ -140,7 +141,8 @@ type Message struct {
 	TaskID  string       `json:"taskId,omitempty"`
 	RunID   string       `json:"runId,omitempty"`
 	RootID  string       `json:"rootId,omitempty"`
-	ReplyTo string       `json:"replyTo,omitempty"` // 回的是用户的哪条消息
+	ReplyTo string       `json:"replyTo,omitempty"` // 回的是哪条消息
+	Quote   string       `json:"quote,omitempty"`   // 用户回复时带上的原话
 	Aside   bool         `json:"aside,omitempty"`   // 忙的时候抽空回的，原来的会话里没有
 	Live    bool         `json:"live,omitempty"`    // 还在往下写
 	Created time.Time    `json:"created"`

@@ -10,6 +10,7 @@ import { Looks } from './create.js'
 import { Brain, Folder } from './brain.js'
 import { Changes } from './changes.js'
 import { Picture } from './files.js'
+import { Peek, Works } from './works.js'
 import { RoutineEditor } from './routines.js'
 import { Skills } from './skills.js'
 import { Upkeep } from './memory.js'
@@ -134,6 +135,7 @@ function Settings({ page: first }) {
           <div class="set"><span>代码任务用独立副本<small>${s.noCopy ? '直接改你的目录，同一个目录的任务要排队' : '通过后才合进你的目录，几个任务能同时做'}</small></span><${Toggle} label="代码任务用独立副本" on=${!s.noCopy} onChange=${on => put({ noCopy: !on })}/></div>
           <div class="set"><span>每件都等我点头<small>${s.careful ? '改动、定时都等你同意，出错也先问你' : '现在是直接做完告诉你，每件都能退回，搞不定才找你'}</small></span><${Toggle} label="每件都等我点头" on=${s.careful} onChange=${careful => put({ careful })}/></div>
           <div class="set"><span>每晚整理记忆<small>夜里闲下来时，每个 bot 用自己的模型整理一遍，会花一点额度</small></span><${Toggle} label="每晚整理记忆" on=${!s.noUpkeep} onChange=${on => put({ noUpkeep: !on })}/></div>
+          ${store.state.allows?.length > 0 && html`<div class="set allows"><span>总是允许的<small>收回以后又会问你</small></span><div>${store.state.allows.map(a => html`<p key=${a.id}><span title=${a.dir}>在 ${a.dir.split(/[\\/]/).pop()} 里${a.text}</span><button class="quiet" onClick=${() => act('removeAllow', { id: a.id })}>收回</button></p>`)}</div></div>`}
           <div class="set"><span>互相点名上限<small>到了就停下来问你</small></span><${Stepper} label="互相点名上限" value=${s.chainLimit} max=${100} onChange=${chainLimit => put({ chainLimit })}/></div>
           <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>
           <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
@@ -266,6 +268,8 @@ function dialog(m) {
     case 'common': return html`<${Common} key="common"/>`
     case 'log': return html`<${Log} key=${'log' + m.runId} runId=${m.runId} live=${m.live}/>`
     case 'changes': return html`<${Changes} key=${'changes' + m.taskId} taskId=${m.taskId} first=${m.key} close=${close}/>`
+    case 'work': return html`<${Peek} key=${'work' + m.id} id=${m.id} back=${m.back} close=${close}/>`
+    case 'works': return html`<${Works} key="works" botId=${m.botId} chatId=${m.chatId} close=${close}/>`
     case 'image': return html`<${Picture} key=${'image' + m.file.id} file=${m.file} close=${close}/>`
     case 'routine': return html`<${RoutineEditor} key=${'routine' + (m.id || '')} chatId=${m.chatId} id=${m.id} close=${close}/>`
     case 'switcher': return html`<${Switcher} key="switcher"/>`

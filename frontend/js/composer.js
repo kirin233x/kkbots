@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useLayoutEffect } from '../vendor/preact-htm.js'
-import { store, act, draft, bot, toast } from './store.js'
+import { store, act, draft, dropReply, bot, toast } from './store.js'
 import { Icon } from './ui.js'
 import { Avatar, noticeTyping } from './shape.js'
 import { Glide, Presence, animate, ease } from './motion.js'
@@ -31,6 +31,7 @@ export function Composer({ c, busy }) {
   const under = useRef()
   const picker = useRef()
   const files = pendingFiles(c.id)
+  const reply = store.reply[c.id]
   const [mic, setMic] = useState(null) // 正在听 { ready, level, stop }
   const ears = useRef(null)
   const hush = () => { const e = ears.current; ears.current = null; setMic(null); e?.stop() }
@@ -122,8 +123,9 @@ export function Composer({ c, busy }) {
     store.files[c.id] = []
     setPopup(null)
     window.dispatchEvent(new CustomEvent('kkbots:sent'))
-    const ok = await act('send', { chatId: c.id, text: value, files: files.map(f => f.id) })
-    if (!ok) { update(value); store.files[c.id] = files }
+    delete store.reply[c.id]
+    const ok = await act('send', { chatId: c.id, text: value, files: files.map(f => f.id), id: reply?.id || '', detail: reply?.picked || '' })
+    if (!ok) { update(value); store.files[c.id] = files; if (reply) store.reply[c.id] = reply }
     setSending(false)
   }
 
@@ -140,6 +142,7 @@ export function Composer({ c, busy }) {
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(popup.items[popup.index]); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setPopup(null); return }
     }
+    if (e.key === 'Escape' && reply && !ears.current) { e.preventDefault(); e.stopPropagation(); dropReply(c.id); return }
     if (e.key === 'Escape' && ears.current) { e.preventDefault(); e.stopPropagation(); ears.current.stop(); return }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
   }
@@ -174,6 +177,7 @@ export function Composer({ c, busy }) {
       </button>`)}
     </div>`}</${Presence}>
     <div class="composer" ref=${shell} onMouseDown=${e => { if (e.target === e.currentTarget) { e.preventDefault(); box.current.focus() } }}>
+      ${reply && html`<div class="replying"><${Icon} name="reply" size=${14}/><span><b>回复${reply.who}</b>${reply.text}</span><button class="tool" aria-label="不回复这条了" onClick=${() => dropReply(c.id)}><${Icon} name="close" size=${14}/></button></div>`}
       ${files.length > 0 && html`<${Tray} chat=${c.id}/>`}
       <button class="tool attach" data-tip="加图片或文件" aria-label="加图片或文件" onClick=${() => picker.current.click()}><${Icon} name="clip" size=${18}/></button>
       <input type="file" multiple hidden ref=${picker} aria-label="选择附件" onChange=${e => { addFiles(c.id, e.target.files); e.target.value = ''; box.current.focus() }}/>

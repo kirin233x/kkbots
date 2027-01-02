@@ -3,6 +3,7 @@ package core
 // 搜聊天记录，以及输入 / 时能选的技能。
 
 import (
+	"errors"
 	"strings"
 	"time"
 
@@ -109,4 +110,41 @@ func (c *Core) Names(chatID string) []string {
 		}
 	}
 	return out
+}
+
+// quoted 找到用户要回复的那条，返回它和要带上的原话。需要持有锁。
+func (c *Core) quoted(chatID, id, picked string) (*model.Message, error) {
+	if id == "" {
+		return nil, nil
+	}
+	m, err := c.st.Message(id)
+	if err != nil || m.ChatID != chatID {
+		return nil, errors.New("要回复的那条消息不在了")
+	}
+	text := m.Text
+	if m.Card != nil {
+		text = strings.TrimSpace(m.Card.Title + "\n" + m.Card.Detail)
+	}
+	if text == "" && len(m.Files) > 0 {
+		text = "[" + m.Files[0].Name + "]"
+	}
+	// 选中的是页面上的样子，和原文可能差几个记号，只要不太长就用。
+	if picked = strings.TrimSpace(picked); picked != "" {
+		text = picked
+	}
+	m.Quote = clip(text, 600)
+	return &m, nil
+}
+
+// said 是一条消息说给 bot 听的样子，带上它回复的原话。
+func (c *Core) said(m model.Message) string {
+	text := m.Text
+	if m.Quote != "" {
+		whose := ""
+		if o, err := c.st.Message(m.ReplyTo); err == nil {
+			whose = " " + c.botName(o.Sender) + " "
+		}
+		text = "（回复" + whose + "说的：「" + strings.Join(strings.Fields(m.Quote), " ") + "」）" + text
+	}
+	return text + c.listFiles(m.Files)
 }

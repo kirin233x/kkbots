@@ -40,7 +40,7 @@ func (c *Core) offer(b *batch, q *model.Run, list []model.Message, replied strin
 		if i > 0 {
 			text += "\n"
 		}
-		text += m.Text + c.listFiles(m.Files)
+		text += c.said(m)
 	}
 	b.after = append(b.after, func() {
 		f := backend.Followup{Text: text, Accept: func() {

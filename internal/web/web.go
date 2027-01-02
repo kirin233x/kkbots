@@ -41,6 +41,7 @@ type UI struct {
 	Token  string // 网页版必填；桌面版在进程内访问，留空
 	Host   Host
 	Voice  *voice.Listener // 语音输入，只有带着助手的桌面版才有
+	peeks  peeks
 }
 
 type request struct {
@@ -86,7 +87,7 @@ func (u *UI) call(method string, in request) (any, error) {
 	case "skillsFor":
 		return c.SkillsFor(in.ChatID, in.Text), nil
 	case "send":
-		return nil, c.Send(in.ChatID, in.Text, in.Files...)
+		return nil, c.Reply(in.ChatID, in.Text, in.ID, in.Detail, in.Files...)
 	case "upload":
 		return c.AddFile(in.Name, bytes.NewReader(in.Data))
 	case "openFile":
@@ -98,6 +99,23 @@ func (u *UI) call(method string, in request) (any, error) {
 			return nil, err
 		}
 		return nil, u.Host.OpenFile(path)
+	case "works":
+		return c.Works(in.ID, in.ChatID)
+	case "openWork":
+		return u.openWork(in.ID)
+	case "launchWork":
+		if u.Host == nil {
+			return nil, errors.New("网页版不能打开本机文件")
+		}
+		s, err := c.OpenWork(in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return nil, u.Host.OpenFile(s.Path)
+	case "allowAlways":
+		return nil, c.AllowAlways(in.ID)
+	case "removeAllow":
+		return nil, c.RemoveAllow(in.ID)
 	case "setTrust":
 		return nil, c.SetTrust(in.ChatID, in.Yes)
 	case "stop":
@@ -280,18 +298,28 @@ func (u *UI) export(id string, memory bool) (any, error) {
 
 const cookie = "kkbots"
 
-func (u *UI) allowed(w http.ResponseWriter, r *http.Request) bool {
+// local 防止别的网页用域名解析绕到本机。
+func (u *UI) local(w http.ResponseWriter, r *http.Request) bool {
 	if u.Token == "" {
 		return true
 	}
-	same := func(s string) bool { return subtle.ConstantTimeCompare([]byte(s), []byte(u.Token)) == 1 }
-	// 防止别的网页用域名解析绕到本机。
 	host, _, err := net.SplitHostPort(r.Host)
 	if err != nil {
 		host = r.Host
 	}
 	if host != "127.0.0.1" && host != "localhost" {
 		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func (u *UI) allowed(w http.ResponseWriter, r *http.Request) bool {
+	if u.Token == "" {
+		return true
+	}
+	same := func(s string) bool { return subtle.ConstantTimeCompare([]byte(s), []byte(u.Token)) == 1 }
+	if !u.local(w, r) {
 		return false
 	}
 	if t := r.URL.Query().Get("token"); t != "" && same(t) {
@@ -308,6 +336,12 @@ func (u *UI) allowed(w http.ResponseWriter, r *http.Request) bool {
 
 // ServeHTTP 实现 http.Handler。
 func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/view/") { // 沙箱里的页面带不了 cookie，凭网址里的随机串
+		if u.local(w, r) {
+			u.view(w, r)
+		}
+		return
+	}
 	if !u.allowed(w, r) {
 		return
 	}

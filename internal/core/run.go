@@ -490,13 +490,14 @@ func (o *observer) Check(call policy.Call) policy.Verdict {
 		o.c.log(o.a.runID, policy.Describe(call)+"（先让它回用户一句）")
 		return policy.Verdict{Action: policy.Deny, Reason: why}
 	}
-	v, _ := o.c.pass(o.a, call, policy.Check(call, o.env()))
+	first := policy.Check(call, o.env())
+	v, _ := o.c.pass(o.a, call, o.relax(first))
 	line := policy.Describe(call)
 	if v.Action == policy.Deny {
 		line += "（已拒绝：" + v.Reason + "）"
 	}
 	o.c.log(o.a.runID, line)
-	if v.Action != policy.Deny && (v.Action == policy.Ask || policy.Outside(call) || v.Mutates && policy.Beyond(call, o.env())) {
+	if v.Action != policy.Deny && (first.Action == policy.Ask || policy.Outside(call) || v.Mutates && policy.Beyond(call, o.env())) {
 		o.c.mu.Lock()
 		o.a.outer = true
 		o.c.mu.Unlock()
@@ -546,6 +547,7 @@ func (o *observer) Confirm(ctx context.Context, call policy.Call, v policy.Verdi
 		return w.Action == policy.Allow, w.Reason
 	}
 	ch := make(chan decision, 1)
+	dir := o.place()
 	var id string
 	err := c.do(func(b *batch) error {
 		if c.active[o.a.runID] != o.a || context.Cause(o.ctx) != nil {
@@ -562,7 +564,8 @@ func (o *observer) Confirm(ctx context.Context, call policy.Call, v policy.Verdi
 		}
 		m.Card = &model.Card{Title: "想要" + v.Category, Detail: detail, Category: v.Category}
 		id = m.ID
-		c.pending[id] = ch
+		m.Card.Always = always(v.Asks)
+		c.pending[id], c.asks[id] = ch, &asking{dir, v.Asks}
 		o.a.waiting++
 		if t := c.tasks[o.a.taskID]; t != nil {
 			c.setStatus(b, t, model.Waiting)
@@ -581,6 +584,7 @@ func (o *observer) Confirm(ctx context.Context, call policy.Call, v policy.Verdi
 	}
 	_ = c.do(func(b *batch) error {
 		delete(c.pending, id)
+		delete(c.asks, id)
 		c.closeCard(b, id, model.CardExpired, "") // 还没回答就结束了
 		o.a.waiting--
 		if t := c.tasks[o.a.taskID]; t != nil && c.active[o.a.runID] == o.a && o.a.waiting == 0 && t.Status == model.Waiting && context.Cause(o.ctx) == nil {

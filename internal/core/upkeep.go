@@ -104,6 +104,9 @@ func (c *Core) heard(bot string, after int64) (text string, seq int64, n int, er
 			switch {
 			case m.Kind == model.Text:
 				say = clip(m.Text, 1200)
+				if m.Quote != "" {
+					say = "（针对「" + clip(m.Quote, 200) + "」）" + say
+				}
 			case m.Kind == model.Question && m.Card != nil && m.Card.Answer != "":
 				say = "问：" + m.Card.Title + " → 用户回答：" + m.Card.Answer
 			case m.Kind == model.Review && m.Card != nil && m.Card.Status == model.CardNo && m.Card.Answer != "":

@@ -31,7 +31,7 @@ func reveal(path string) error {
 }
 
 // 只有看一眼不会执行什么的类型才直接打开。脚本、程序这些只在文件夹里指出来，防止点一下就跑起来。
-var viewable = strings.Fields(".png .jpg .jpeg .gif .webp .bmp .heic .pdf .txt .md .csv .json .docx .xlsx .pptx .pages .numbers .key .mp4 .mov .mp3 .wav .m4a")
+var viewable = strings.Fields(".html .htm .svg .png .jpg .jpeg .gif .webp .bmp .heic .pdf .txt .md .csv .json .docx .xlsx .pptx .pages .numbers .key .mp4 .mov .mp3 .wav .m4a")
 
 func openFile(path string) error {
 	if slices.Contains(viewable, strings.ToLower(filepath.Ext(path))) {

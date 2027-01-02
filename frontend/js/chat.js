@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
-import { store, set, act, bot, chat, name, jump, loadEarlier, select } from './store.js'
+import { store, set, act, bot, chat, name, jump, loadEarlier, replyTo, select } from './store.js'
 import { Icon, time, CopyButton } from './ui.js'
 import { Markdown, mentions } from './markdown.js'
 import { Card } from './cards.js'
@@ -130,10 +130,15 @@ function Mine({ m, names, isNew }) {
     ], 640, ease.glide)
   }, [])
   return html`<div class=${'turn mine' + (isNew && !store.launch ? ' new' : '')} id=${m.id}>
+    ${m.quote && html`<button class="quote" title=${m.quote} aria-label=${`回复的是：${m.quote}。跳到那条`} onClick=${() => { const x = store.messages[m.chatId]?.find(y => y.id === m.replyTo); if (x) jump(x) }}><span>${m.quote}</span></button>`}
+    <${ReplyButton} m=${m}/>
     <${Files} list=${m.files}/>
     ${(m.text || !m.files?.length) && html`<div class="bubble" ref=${el} title=${store.display.time ? time(m.created) : undefined}><${Markdown} text=${m.text} names=${names}/></div>`}
   </div>`
 }
+
+// ReplyButton 鼠标移上来才出现。按下时不抢焦点，选中的文字还在。
+const ReplyButton = ({ m }) => html`<button class="reply-to" aria-label="回复这条" data-tip="回复这条" onMouseDown=${e => e.preventDefault()} onClick=${() => replyTo(m)}><${Icon} name="reply" size=${15}/></button>`
 
 // Dispatch 是分工单：把连着派出去的几件事合成一张，状态跟着任务实时变。点一行去看那件事。
 function Dispatch({ items, head, isNew, chatId }) {
@@ -188,6 +193,7 @@ function Theirs({ m, head, names, isNew, near, last, quote }) {
   return html`<div class=${'turn theirs' + (head ? ' head' : '') + (isNew ? ' new' : '') + (m.live ? ' live' : '')} id=${m.id} aria-busy=${!!m.live}>
     <div class="face">${head && html`<${Avatar} id=${m.sender} size=${28} mood=${asking ? 'wait' : m.live ? moodOf(m.sender, m.chatId) : 'idle'} live=${!!m.live || asking}/>`}</div>
     <div class="say">
+      ${!m.live && html`<${ReplyButton} m=${m}/>`}
       ${head && html`<div class="who"><b>${name(m.sender)}</b>${store.display.time && html`<time>${time(m.created)}</time>`}</div>`}
       ${quote && html`<${Quote} m=${quote}/>`}
       ${m.card ? html`<${Card} m=${m} inChat=${true} near=${near}/>` : html`<${Stream} text=${text} live=${!!m.live} names=${names} fromStart=${isNew}/>`}
@@ -228,8 +234,9 @@ const spoke = (chatId, runId) => store.messages[chatId]?.some(m => m.runId === r
 // crew 说清谁协调、谁干活。
 function crew(c) {
   const lead = bot(c.leader)?.name, rest = c.members.filter(id => id !== c.leader && bot(id)).map(name)
-  if (!lead || !rest.length) return '说一句话就行，做完等你点头。'
-  return `${lead}协调分工，${rest.length > 3 ? `另外 ${rest.length} 个成员` : rest.join('和')}一起做，做完等你点头。`
+  const ends = store.state.settings?.careful ? '做完等你点头' : '做完告诉你'
+  if (!lead || !rest.length) return `说一句话就行，${ends}。`
+  return `${lead}协调分工，${rest.length > 3 ? `另外 ${rest.length} 个成员` : rest.join('和')}一起做，${ends}。`
 }
 
 // Hero 是空会话的开场：成员站成一排看着你。
@@ -395,7 +402,7 @@ function Messages({ c }) {
     }
     sheet = null
     // 回的不是眼前这条，就带上原话。同一轮接着说的不重复带。
-    const quote = m.replyTo && asked && m.replyTo !== asked.id && !(prev?.runId === m.runId && prev.replyTo === m.replyTo) ? list.find(x => x.id === m.replyTo) : undefined
+    const quote = m.sender !== 'user' && m.replyTo && asked && m.replyTo !== asked.id && !(prev?.runId === m.runId && prev.replyTo === m.replyTo) ? list.find(x => x.id === m.replyTo) : undefined
     if (m.sender === 'user') asked = m
     rows.push(html`<${Turn} key=${m.id} m=${m} near=${!!m.card && prev?.runId === m.runId && prev?.kind === 'text'} head=${!!quote || heads(m.sender, m.taskId, m.created, m.runId)} names=${names} look=${look} isNew=${fresh(m.id)} last=${!m.live && (!m.runId || ends.get(m.runId) === m.id)} quote=${quote}/>`)
     prev = m

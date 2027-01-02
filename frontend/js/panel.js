@@ -153,6 +153,7 @@ function Info({ c }) {
         <button onClick=${open('soul')}>人格<${Icon} name="right" size=${14}/></button>
         <button onClick=${open('memory')}>记忆<span>${files?.memory?.trim() ? files.memory.trim().split('\n').filter(l => /^\s*[-*]/.test(l)).length + ' 条' : '还没有'}</span><${Icon} name="right" size=${14}/></button>
         <button onClick=${open('skills')}>技能<span>${files?.skills?.length ? files.skills.length + ' 个' : '还没有'}</span><${Icon} name="right" size=${14}/></button>
+        <button onClick=${() => set({ modal: { type: 'works', botId: b.id } })}>成果<${Icon} name="right" size=${14}/></button>
         ${store.host && html`<button onClick=${() => act('reveal', { id: b.id })}>打开文件夹<${Icon} name="right" size=${14}/></button>`}
       </div>
       <${Looking} id=${b.id}/>
@@ -168,6 +169,7 @@ function Info({ c }) {
       <${Avatar} id=${id} size=${34} mood=${moodOf(id)} live=${true} watch=${true}/>
       <span><b>${bot(id).name}</b><small>${id === c.leader ? '牵头 · ' : ''}${bot(id).intro}</small></span>
     </button>`)}
+    <div class="links"><button onClick=${() => set({ modal: { type: 'works', chatId: c.id } })}>这里的成果<${Icon} name="right" size=${14}/></button></div>
     <div class="actions"><button onClick=${() => set({ modal: { type: 'group', id: c.parent || c.id } })}>编辑群聊</button>${!c.parent && html`<button class="quiet" onClick=${remove}>解散</button>`}</div>
     <${Forget} c=${c}/>
     <p class="faint">不点名时由牵头的回答；@名字 找某一个，@所有人 每个都回答。</p>

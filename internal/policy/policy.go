@@ -73,6 +73,37 @@ type Verdict struct {
 	Category string
 	Reason   string
 	Mutates  bool
+	Asks     []Need // 要问的每一件；一条命令里可能有几件
+}
+
+// Need 是要用户同意的一件事。Key 是它的范围，「总是允许」按范围记；空着表示只能一次次问。
+type Need struct {
+	Category string `json:"category"`
+	Key      string `json:"key"`
+	Text     string `json:"text"` // 用人话说范围，接在「以后」后面
+}
+
+// Covers 说同意过的范围包不包括这一件。
+func (n Need) Covers(x Need) bool {
+	if n.Key == "" || x.Key == "" || n.Category != x.Category {
+		return false
+	}
+	// dir:X 是「X 里的东西」，at:X 就是 X 这一个。同意删里面的，不等于同意把 X 整个删掉。
+	dir, in := strings.CutPrefix(n.Key, "dir:")
+	one, just := strings.CutPrefix(n.Key, "at:")
+	sub, xin := strings.CutPrefix(x.Key, "dir:")
+	item, xjust := strings.CutPrefix(x.Key, "at:")
+	switch {
+	case in && xin:
+		return within(sub, dir)
+	case in && xjust:
+		return item != dir && within(item, dir)
+	case just && xin:
+		return within(sub, one)
+	case just && xjust:
+		return within(item, one)
+	}
+	return n.Key == x.Key
 }
 
 type kind int
@@ -107,14 +138,14 @@ func Check(c Call, e Env) Verdict {
 	for _, f := range c.Edits {
 		w := check(Call{Tool: "write", Path: f.Path}, e)
 		if p := resolve(f.Path, e.Workdir, e); f.Delete && w.Action == Allow && !within(p, e.BotDir) && !within(p, e.Workdir) && !e.scratch(f.Path, e.Workdir) {
-			w.Action, w.Category = Ask, CatDelete
+			w.Action, w.Category, w.Asks = Ask, CatDelete, []Need{e.deletion(f.Path, e.Workdir)}
 		}
 		rank := map[Action]int{Allow: 0, Ask: 1, Deny: 2}
-		mutates := v.Mutates || w.Mutates
+		mutates, asks := v.Mutates || w.Mutates, append(v.Asks, w.Asks...)
 		if rank[w.Action] > rank[v.Action] {
 			v = w
 		}
-		v.Mutates = mutates
+		v.Mutates, v.Asks = mutates, asks
 	}
 	return v
 }
@@ -285,10 +316,44 @@ func (s *shellState) expandAll(words []string) []string {
 	return out
 }
 
-func (s *shellState) ask(category string) {
+func (s *shellState) ask(category, key, text string) {
+	if s.v.Action == Deny {
+		return
+	}
 	if s.v.Action == Allow {
 		s.v.Action, s.v.Category = Ask, category
 	}
+	s.v.Asks = append(s.v.Asks, Need{category, key, text})
+}
+
+// deletion 说删这个算哪个范围：它所在的文件夹。太大的范围（家目录、盘根、工作目录的上层）只认这一个。
+func (e Env) deletion(word, cwd string) Need {
+	p := resolve(word, cwd, e)
+	if p == "" {
+		return Need{Category: CatDelete}
+	}
+	dir := filepath.Dir(p)
+	if strings.ContainsAny(word, "*?[") { // 通配符解析出来的就是文件夹
+		dir = p
+	}
+	for _, big := range []string{e.Home, e.Workdir, e.Origin, e.DataDir} {
+		if big != "" && within(realPath(filepath.Clean(big)), dir) {
+			return Need{CatDelete, "at:" + p, "删 " + e.short(p)}
+		}
+	}
+	if filepath.Dir(dir) == dir || filepath.Dir(filepath.Dir(dir)) == filepath.Dir(dir) { // / 和 /etc 这种
+		return Need{CatDelete, "at:" + p, "删 " + e.short(p)}
+	}
+	return Need{CatDelete, "dir:" + dir, "删 " + e.short(dir) + " 里的东西"}
+}
+
+func (e Env) short(p string) string {
+	if e.Home != "" {
+		if r, err := filepath.Rel(realPath(filepath.Clean(e.Home)), p); err == nil && !strings.HasPrefix(r, "..") {
+			return "~/" + filepath.ToSlash(r)
+		}
+	}
+	return p
 }
 
 func (s *shellState) deny(reason string) {
@@ -299,7 +364,7 @@ func checkShell(command string, e Env) Verdict {
 	s := &shellState{env: e, cwd: e.Workdir, v: Verdict{Action: Allow}}
 	s.script(command, 0)
 	if s.network && s.secrets {
-		s.ask(CatSecret)
+		s.ask(CatSecret, "", "")
 	}
 	return s.v
 }
@@ -407,7 +472,8 @@ func (s *shellState) single(c simple, depth int) {
 	}
 	switch base {
 	case "sudo", "doas", "su":
-		s.ask(CatSudo)
+		line := strings.Join(words, " ")
+		s.ask(CatSudo, "cmd:"+line, "运行 "+line)
 		s.v.Mutates = true
 		rest(flagsLen(args, "-u", "-g", "-h", "-p", "-C", "-T", "-r", "-t"))
 		return
@@ -422,7 +488,7 @@ func (s *shellState) single(c simple, depth int) {
 	case "xargs":
 		i := flagsLen(args, "-I", "-n", "-P", "-L", "-d", "-E", "-s")
 		if i < len(args) && (args[i] == "rm" || args[i] == "rmdir") {
-			s.ask(CatDelete) // 删什么要等运行时才知道
+			s.ask(CatDelete, "", "") // 删什么要等运行时才知道
 		}
 		rest(i)
 		return
@@ -459,7 +525,8 @@ func (s *shellState) single(c simple, depth int) {
 			case p != "" && within(p, s.env.BotDir):
 			case s.env.scratch(a, s.cwd): // 临时文件随便删
 			case p == "" || !within(p, s.env.Workdir) || p == realPath(s.env.Workdir):
-				s.ask(CatDelete)
+				n := s.env.deletion(a, s.cwd)
+				s.ask(CatDelete, n.Key, n.Text)
 			}
 		}
 	}
@@ -568,7 +635,11 @@ func (s *shellState) git(args []string) {
 	}
 	switch sub {
 	case "push", "send-pack":
-		s.ask(CatPush)
+		if slices.ContainsFunc(rest, forced) {
+			s.ask(CatPush, "force", "强制推送、删远端分支")
+		} else {
+			s.ask(CatPush, "push", "推送")
+		}
 		s.v.Mutates = true
 	case "status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "cat-file", "shortlog", "grep", "reflog", "fetch", "ls-remote", "help", "version":
 	case "branch", "tag", "remote", "stash", "config", "worktree":
@@ -604,7 +675,7 @@ func (s *shellState) find(args []string, removes func([]string)) {
 					removes(roots)
 					s.v.Mutates = true
 				case "sudo":
-					s.ask(CatSudo)
+					s.ask(CatSudo, "", "")
 					s.v.Mutates = true
 				default:
 					if !readOnly[filepath.Base(args[i+1])] {
@@ -761,3 +832,12 @@ func (s *shellState) mktemp(words []string) bool {
 	}
 	return true
 }
+
+// forced 认出会改写或删掉远端历史的推送。
+func forced(a string) bool {
+	return strings.HasPrefix(a, "--force") || a == "--mirror" || a == "--delete" || a == "--prune" || strings.HasPrefix(a, "+") || strings.HasPrefix(a, ":") ||
+		len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsAny(a, "fd")
+}
+
+// Secret 说一个文件像不像密钥、密码。
+func Secret(p string) bool { return secretFile.MatchString(filepath.ToSlash(p)) }

@@ -97,7 +97,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 - list_tasks {}
 - ask_user {"question": "…", "options": ["可选项1", "可选项2"]}
 - remember {"text": "…"} 记到只属于你的记忆；forget {"text": "原文或其中一段"}
-- share_file {"path": "文件路径", "text": "一句说明，可省略"} 把做好的文件（图片、文档、表格、网页）发到聊天里给用户看
+- share_file {"path": "文件路径", "text": "一句说明，可省略"} 把做好的文件发到聊天里给用户看。网页、图片、PDF、Markdown、CSV 他点一下就能在应用里看；要给人看的报告、图表，做成一个自带样式的 HTML 文件最好
 - propose_routine {"title": "做什么", "detail": "具体要求", "time": "09:00", "days": "每天 | 工作日 | 1,3,5"} 定一个定时任务，到点会自动建任务。用户自己要的直接生效，你主动提的要他同意。也可以用 "every_hours": 3 或 "date": "2027-01-31"（只做一次）。用户说「每天」「到点提醒」「以后都」这类要求时用它，不要自己写 cron
 - propose_skill {"name": "技能名"} 把你的一个技能给所有成员用。用户自己要的直接生效，你主动提的要他同意
 - propose_bot {"name": "名字", "intro": "一句话说清负责什么", "soul": "怎么做事、绝不做什么，Markdown"} 提议新建一个成员，用户同意后才建，会加进这个群。只在现有成员都不合适、这类活以后还会有时才提
@@ -147,7 +147,7 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 		var text string
 		switch m.Kind {
 		case model.Text:
-			text = m.Text + c.listFiles(m.Files)
+			text = c.said(m)
 		case model.Notice:
 			if m.Sender != model.SystemID { // bot 的记忆提示，不进任何人的上下文
 				continue
@@ -233,6 +233,9 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 	now := c.now()
 	fmt.Fprintf(&b, "\n\n（现在是 %s 周%s）", now.Format("2006-01-02 15:04"), weekdays[now.Weekday()])
 	text := trigger.Text
+	if trigger.Quote != "" {
+		text = "「" + trigger.Quote + "」\n" + text
+	}
 	if task != nil {
 		text = task.Title + "\n" + task.Detail
 	}

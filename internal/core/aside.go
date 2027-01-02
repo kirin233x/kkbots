@@ -169,7 +169,7 @@ func (c *Core) runAside(ctx context.Context, a *active, r model.Run, bot model.B
 		if m.Kind != model.Text || m.Live {
 			continue
 		}
-		line := fmt.Sprintf("[%s] %s", c.botName(m.Sender), clip(m.Text, 800)+c.listFiles(m.Files))
+		line := fmt.Sprintf("[%s] %s", c.botName(m.Sender), clip(c.said(m), 1400))
 		if slices.Contains(r.Asks, m.ID) {
 			asks = append(asks, line)
 		} else {

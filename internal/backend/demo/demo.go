@@ -291,6 +291,24 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 			return none, err
 		}
 		return d.say(ctx, obs, "存好了，也可以给大家用。")
+	case has("报告"):
+		if err := d.hi(ctx, req, obs, "好，我把数据整理成一页网页，再附一张表。"); err != nil {
+			return none, err
+		}
+		for file, text := range map[string]string{"报告/index.html": page, "报告/style.css": css, "报告/数据.csv": "月份,新增用户,留存\n10 月,1280,41%\n11 月,1730,44%\n\"12 月, 含元旦\",2210,47%\n"} {
+			at := filepath.Join(req.Workdir, filepath.FromSlash(file))
+			if ok, err := act(policy.Call{Tool: "Write", Path: at}); err != nil || !ok {
+				return none, err
+			}
+			_ = os.MkdirAll(filepath.Dir(at), 0o755)
+			if err := os.WriteFile(at, []byte(text), 0o644); err != nil {
+				return none, err
+			}
+		}
+		if err := tool(req, "share_file", map[string]string{"path": "报告/数据.csv", "text": "原始数据在这里。"}); err != nil {
+			return none, err
+		}
+		return d.say(ctx, obs, "报告做好了，点下面的 index.html 直接看。")
 	case has("撤掉"):
 		if err := tool(req, "undo_task", map[string]any{"num": 1}); err != nil {
 			return none, err
@@ -390,6 +408,16 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 	}
 	return d.say(ctx, obs, "我是"+name+"，收到。\n\n试试这些说法：\n\n1. **分工**做一个功能\n2. 帮我**改**点东西\n3. **问我**一个问题\n4. **删除**旧的构建产物\n5. 让大家**接力**\n6. 来个**慢**活")
 }
+
+// page 是一页带脚本的报告。末尾那段想连应用的接口，用来确认预览关得住它。
+const page = `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><title>四季度报告</title><link rel="stylesheet" href="style.css"></head><body>
+<h1>四季度新增用户</h1><p>三个月连续上涨，12 月最高。</p><div class="bars" id="bars"></div><p id="probe"></p>
+<script>
+for (const [m, n] of [["10 月", 1280], ["11 月", 1730], ["12 月", 2210]]) bars.insertAdjacentHTML("beforeend", '<div><i style="height:' + n / 12 + 'px"></i><b>' + n + '</b><span>' + m + '</span></div>')
+fetch("/api/state", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then(() => { probe.textContent = "连上了" }, () => { probe.textContent = "连不上应用" })
+</script></body></html>`
+
+const css = `body{font:16px/1.7 system-ui,sans-serif;margin:48px auto;max-width:640px;color:#1b2030}h1{font-weight:600}.bars{display:flex;gap:40px;align-items:flex-end;height:230px;margin-top:32px}.bars div{text-align:center}.bars i{display:block;width:72px;background:#4466ee;border-radius:8px 8px 0 0}.bars b{display:block}#probe{color:#98a0b0;font-size:13px}`
 
 // sketch 画一张渐变图。
 func sketch() []byte {

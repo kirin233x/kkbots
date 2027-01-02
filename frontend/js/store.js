@@ -33,6 +33,7 @@ export const store = {
   drafts: saved('drafts') || {},
   toasts: [],
   files: {},             // 会话 → 还没发出去的附件
+  reply: {},             // 会话 → 正要回复的那条 { id, who, text }
   notes: saved('notes') || {}, // 任务 → 还没发出去的逐行批注
 }
 
@@ -204,6 +205,18 @@ export function select(chatId) {
   set({ chat: chatId, view: 'chat', dir: at(chatId) >= from ? 1 : -1 })
   load(chatId).then(markRead)
 }
+
+// replyTo 准备回复一条消息。在那条里选中了文字，就只带选中的。
+export function replyTo(m) {
+  const el = document.getElementById(m.id), s = window.getSelection()
+  const picked = s && !s.isCollapsed && el?.contains(s.anchorNode) && el.contains(s.focusNode) ? s.toString().trim() : ''
+  const text = picked || m.text || [m.card?.title, m.card?.detail].filter(Boolean).join('\n') || m.files?.[0]?.name || ''
+  store.reply[m.chatId] = { id: m.id, who: m.sender === 'user' ? '自己' : name(m.sender), text, picked }
+  changed()
+  document.querySelector('.composer textarea')?.focus({ preventScroll: true })
+}
+
+export const dropReply = chatId => { delete store.reply[chatId]; changed() }
 
 export function draft(chatId, text) {
   if (text === undefined) return store.drafts[chatId] || ''

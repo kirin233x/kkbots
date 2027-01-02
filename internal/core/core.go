@@ -90,6 +90,7 @@ type State struct {
 	Quotas   map[string]backend.Quota `json:"quotas"` // 后端 → 现在这个账号的额度，没查过就没有
 	Logins   map[string]Login         `json:"logins"`
 	Trusts   map[string]Trust         `json:"trusts"` // 正在放手的会话
+	Allows   []Allow                  `json:"allows"` // 总是允许的
 	Cards    []PendingCard            `json:"cards"`
 	Settings model.Settings           `json:"settings"`
 	Backends []BackendInfo            `json:"backends"`
@@ -131,6 +132,8 @@ type Core struct {
 	upkeeps  map[string]*upkeep
 	looks    map[string]*look
 	trusts   map[string]*trust
+	allows   map[string]*Allow
+	asks     map[string]*asking // 授权卡片 → 要问的事
 	accounts map[string]*model.Account
 	usages   map[string]*usage
 	quotas   map[string]backend.Quota // 后端/账号 → 最近一次的额度
@@ -170,7 +173,7 @@ func Open(opt Options) (*Core, error) {
 		opt: opt, st: st,
 		bots: map[string]*model.Bot{}, chats: map[string]*model.Chat{}, tasks: map[string]*model.Task{},
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
-		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, trusts: map[string]*trust{}, accounts: map[string]*model.Account{}, usages: map[string]*usage{}, quotas: map[string]backend.Quota{}, logins: map[string]*login{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
+		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, trusts: map[string]*trust{}, allows: map[string]*Allow{}, asks: map[string]*asking{}, accounts: map[string]*model.Account{}, usages: map[string]*usage{}, quotas: map[string]backend.Quota{}, logins: map[string]*login{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
 		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: "all", Version: settingsVersion, Notify: true, UserName: "我", Theme: "system"},
 	}
@@ -185,6 +188,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "routine", func(v model.Routine) { c.routines[v.ID] = &v }),
 		store.Load(st, "account", func(v model.Account) { c.accounts[v.ID] = &v }),
 		store.Load(st, "usage", func(v usage) { c.usages[v.ID] = &v }),
+		store.Load(st, "allow", func(v Allow) { c.allows[v.ID] = &v }),
 		store.Load(st, "trust", func(v trust) { c.trusts[v.ChatID] = &v }),
 		store.Load(st, "look", func(v look) { c.looks[v.BotID] = &v }),
 		store.Load(st, "upkeep", func(v upkeep) { c.upkeeps[v.BotID] = &v }),
@@ -551,7 +555,7 @@ func (c *Core) cardList() []*PendingCard {
 }
 
 func (c *Core) snapshot() State {
-	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Looks: []Look{}, Quotas: map[string]backend.Quota{}, Logins: map[string]Login{}, Trusts: map[string]Trust{}, Settings: c.settings, DataDir: c.opt.DataDir}
+	s := State{Bots: []model.Bot{}, Chats: []model.Chat{}, Tasks: []model.Task{}, Runs: []model.Run{}, Cards: []PendingCard{}, Routines: []model.Routine{}, Folders: []model.Folder{}, Looks: []Look{}, Quotas: map[string]backend.Quota{}, Logins: map[string]Login{}, Trusts: map[string]Trust{}, Allows: c.allowList(), Settings: c.settings, DataDir: c.opt.DataDir}
 	for _, v := range c.bots {
 		s.Bots = append(s.Bots, *v)
 	}

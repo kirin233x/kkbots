@@ -673,6 +673,89 @@ const tests = {
     await idle()
     ok('以后直接合进来，留一行能退回', (await p.locator('.card.pending').count()) === 0 && (await p.locator('.landed').last().innerText()).includes('退回'))
   },
+  // 总是允许：选过就不再问，强制推送照问，设置里能收回
+  async allow({ p, send, idle, ok }) {
+    await send('@开发 推送一下')
+    await p.waitForSelector('.k-permission')
+    ok('说清范围', (await p.locator('.k-permission').innerText()).includes('推送，都不再问'))
+    await p.click('.k-permission button:has-text("总是允许")')
+    await idle()
+    await send('@开发 再推送一下')
+    await idle()
+    ok('同意过就不再问', (await p.locator('.k-permission').count()) === 0 && (await p.locator('.turn.theirs .md').last().innerText()).includes('已经执行'), await p.locator('.turn.theirs').last().innerText())
+    await send('@开发 删除旧文件')
+    await p.waitForSelector('.k-permission')
+    ok('别的事照问', true)
+    await p.click('.k-permission button:has-text("拒绝")')
+    await p.keyboard.press('Enter')
+    await idle()
+    await p.keyboard.press('Control+,')
+    await p.click('.preferences nav button:has-text("任务与权限")')
+    await p.waitForSelector('.allows')
+    await p.click('.allows button:has-text("收回")')
+    await p.waitForSelector('.allows', { state: 'detached' })
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.modal', { state: 'detached' })
+    await send('@开发 推送一下')
+    await p.waitForSelector('.k-permission')
+    ok('收回后又会问', true)
+    await p.click('.go.stop')
+  },
+  // 成果：网页在沙箱里打开、表格、列表、找回聊天里的位置
+  async works({ p, send, idle, ok }) {
+    await send('@开发 做个报告')
+    await p.waitForSelector('.landed button:has-text("index.html")')
+    await idle()
+    await p.click('.landed button:has-text("index.html")')
+    const page = p.frameLocator('.page-view')
+    await page.locator('.bars i').nth(2).waitFor()
+    ok('网页能看，脚本和样式都在', (await page.locator('.bars i').first().evaluate(e => getComputedStyle(e).backgroundColor)) === 'rgb(68, 102, 238)')
+    await page.locator('#probe:has-text("应用")').waitFor()
+    ok('页面里的脚本连不到应用', (await page.locator('#probe').innerText()) === '连不上应用')
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.modal', { state: 'detached' })
+    await p.click('.files-in .pack')
+    await p.waitForSelector('.sheet-view td')
+    ok('表格直接看，引号里的逗号没拆开', (await p.locator('.sheet-view tr').count()) === 4 && (await p.locator('.sheet-view td').nth(6).innerText()) === '12 月, 含元旦')
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.modal', { state: 'detached' })
+    await p.locator('.row', { hasText: '开发' }).first().click()
+    await p.click('button[aria-label="详情"]')
+    await p.click('.links button:has-text("成果")')
+    await p.waitForSelector('.work')
+    ok('列出它做的，样式表不算', (await p.locator('.work').count()) === 3)
+    await p.locator('.work-main', { hasText: 'index.html' }).click()
+    await p.waitForSelector('.page-view')
+    await p.click('button[aria-label="回到成果列表"]')
+    await p.waitForSelector('.work')
+    await p.click('.work button[aria-label^="在聊天里找到"]')
+    await p.waitForSelector('.found-it')
+    ok('能找回是在哪发的', (await p.locator('.found-it').innerText()).includes('原始数据在这里'))
+  },
+  // 回复某一条：带原话，没点名就找那条的作者，只带选中的，能取消
+  async reply({ p, send, idle, ok }) {
+    await send('@助理 你好')
+    await idle()
+    const last = p.locator('.turn.theirs').last()
+    await last.hover()
+    await last.locator('.reply-to').click()
+    await p.waitForSelector('.replying')
+    ok('输入框上面显示回的是哪条', (await p.locator('.replying').innerText()).includes('回复助理') && await p.evaluate(() => document.activeElement.tagName === 'TEXTAREA'))
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.replying', { state: 'detached' })
+    await last.locator('.md li').nth(1).evaluate(e => { const r = document.createRange(); r.selectNodeContents(e); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })
+    await last.hover()
+    await last.locator('.reply-to').click()
+    ok('选中哪句就带哪句', (await p.locator('.replying span').innerText()).replace(/\s+/g, '') === '回复助理帮我改点东西')
+    await send('这个怎么用')
+    await p.waitForFunction(() => [...document.querySelectorAll('.turn.theirs .who b')].length >= 2)
+    await idle()
+    ok('没点名就找写那条的人', (await p.locator('.turn.theirs .who b').last().innerText()) === '助理')
+    ok('发出去的带着原话', (await p.locator('.turn.mine .quote').innerText()) === '帮我改点东西' && (await p.locator('.replying').count()) === 0)
+    await p.locator('.turn.mine .quote').click()
+    await p.waitForSelector('.turn.theirs.found-it')
+    ok('点原话跳回去', true)
+  },
   // 默认：做完说一声，不弹卡片；定时直接定好；一句话退回；出错先自己试
   async easy({ p, send, idle, ok, work }) {
     await send('@开发 改一下说明')
@@ -732,7 +815,7 @@ const tests = {
     await send('@开发 看图')
     await idle()
     ok('发出去，bot 收到', (await p.locator('.turn.theirs').last().innerText()).includes('收到 3 个附件，其中 2 张图'))
-    ok('消息里显示', (await p.locator('.mine .pic').count()) === 2 && (await p.locator('.mine a.pack').count()) === 1 && (await p.locator('.tray').count()) === 0)
+    ok('消息里显示', (await p.locator('.mine .pic').count()) === 2 && (await p.locator('.mine .pack').count()) === 1 && (await p.locator('.tray').count()) === 0)
     await p.locator('.mine .pic').first().click()
     await p.waitForSelector('.modal.picture img')
     await p.keyboard.press('Escape')
@@ -966,8 +1049,8 @@ async function run(name) {
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   const log = []
-  const ok = (what, v) => {
-    log.push(`  ${v ? '✓' : '✗'} ${what}`)
+  const ok = (what, v, why) => {
+    log.push(`  ${v ? '✓' : '✗'} ${what}${!v && why ? '：' + String(why).slice(0, 300) : ''}`)
     if (!v) failed++
   }
   let browser, p
@@ -986,7 +1069,8 @@ async function run(name) {
     p.setDefaultTimeout(12000 * slow)
     const wait = p.waitForTimeout.bind(p)
     p.waitForTimeout = ms => wait(ms * slow)
-    p.on('console', m => /error|warning/.test(m.type()) && ok('控制台报错：' + m.text(), false))
+    // 成果里那段脚本连接口被拦下，正是要的。
+    p.on('console', m => /error|warning/.test(m.type()) && !/Content Security Policy/.test(m.text()) && ok('控制台报错：' + m.text(), false))
     p.on('pageerror', e => ok('页面报错：' + e.stack.slice(0, 300), false))
     const send = async text => {
       const box = p.locator('.composer textarea')
@@ -1001,7 +1085,7 @@ async function run(name) {
     }
     await p.goto(url)
     // 多数走查看的是验收和卡片，用「每件都等我点头」；放手和默认各有一组。
-    if (name !== 'easy') await p.evaluate(async () => {
+    if (!['easy', 'works'].includes(name)) await p.evaluate(async () => {
       const api = (m, b) => fetch('/api/' + m, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json())
       await api('saveSettings', { settings: { ...(await api('state')).data.state.settings, careful: true } })
     })

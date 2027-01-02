@@ -173,6 +173,18 @@ func (s *Store) Search(words []string, limit int) ([]model.Message, error) {
 	return s.messages(query+` ORDER BY seq DESC LIMIT ?`, append(args, limit)...)
 }
 
+// Files 找带文件的消息，新的在前。chat、sender 空着表示不限。
+func (s *Store) Files(chat, sender string, limit int) ([]model.Message, error) {
+	query, args := `SELECT seq, data FROM message WHERE json_array_length(data, '$.files') > 0`, []any{}
+	if chat != "" {
+		query, args = query+` AND chat = ?`, append(args, chat)
+	}
+	if sender != "" {
+		query, args = query+` AND json_extract(data, '$.sender') = ?`, append(args, sender)
+	}
+	return s.messages(query+` ORDER BY seq DESC LIMIT ?`, append(args, limit)...)
+}
+
 // Live 找还没写完的消息，上次中途退出时会留下。
 func (s *Store) Live() ([]model.Message, error) {
 	return s.messages(`SELECT seq, data FROM message WHERE json_extract(data, '$.live') = 1`)

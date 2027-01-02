@@ -4,6 +4,7 @@ import { store, set, act, name, toast } from './store.js'
 import { Markdown } from './markdown.js'
 import { Icon } from './ui.js'
 import { useAutoHeight, useFocus } from './motion.js'
+import { peek } from './works.js'
 import { Changed, approve, discard, reject, rejectWith } from './changes.js'
 
 const done = {
@@ -42,8 +43,11 @@ function Undo({ t }) {
   return html`${t.trusted && html`<button class="link" onClick=${() => set({ modal: { type: 'changes', taskId: t.id } })}>看改动</button><button class="link" disabled=${t.merging} onClick=${() => discard(t)}>退回</button>`}`
 }
 
+// shows 是这次新做出来、能直接看的文件，最多列两个。
+const shows = t => t && !t.dropped ? (t.changes || []).flatMap(x => x.files || []).filter(f => f.status === 'A' && /\.(html?|pdf|png|jpe?g|svg|gif|webp|csv|tsv|md)$/i.test(f.path) && !/(^|\/)(readme|changelog|agents|claude)\.md$/i.test(f.path)).slice(0, 2).map(f => f.path) : []
+
 const Landed = ({ t, title, box }) => html`<div class="card resolved yes landed" ref=${box}><div class="line-in">
-  <${Icon} name="check" size=${15} draw=${true}/><span class="outcome">已合进来${count(t) ? `，改了 ${count(t)} 个文件` : ''}</span><span class="of">${t?.title || title}</span><${Undo} t=${t}/></div></div>`
+  <${Icon} name="check" size=${15} draw=${true}/><span class="outcome">已合进来${count(t) ? `，改了 ${count(t)} 个文件` : ''}</span><span class="of">${t?.title || title}</span>${shows(t).map(f => html`<button class="link" key=${f} title=${f} onClick=${() => peek(`t:${t.id}:${f}`)}>${f.split('/').pop()}</button>`)}<${Undo} t=${t}/></div></div>`
 
 // Digest 是放手期间的汇总：结果在最前面，替你定的和跳过的单独列出来。
 function Digest({ m, box }) {
@@ -99,9 +103,10 @@ export function Card({ m, inChat, near }) {
   let body, actions, meta, title = c.title
   switch (m.kind) {
     case 'permission':
-      body = html`<pre class="command">${c.detail}</pre>`
+      body = html`<pre class="command">${c.detail}</pre>${c.always && html`<p class="muted">选「总是允许」：以后在这个项目里${c.always}，都不再问。</p>`}`
       actions = rejecting ? html`<${Reply} focus=${true} placeholder="可以写一句原因或别的做法" action="拒绝" danger=${true} busy=${busy} onSend=${t => answer(false, t)} onCancel=${() => setRejecting(false)}/>` : html`
         <button class="primary" disabled=${busy} onClick=${() => answer(true)}>允许这一次</button>
+        ${c.always && html`<button disabled=${busy} title=${`以后在这个项目里，${c.always}都不再问。设置里可以收回`} onClick=${async () => { setBusy(true); await act('allowAlways', { id: m.id }); setBusy(false) }}>总是允许</button>`}
         <button disabled=${busy} onClick=${() => setRejecting(true)}>拒绝</button>`
       break
     case 'question':

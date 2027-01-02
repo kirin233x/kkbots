@@ -81,7 +81,7 @@ export function Files({ list }) {
     ${images.length > 0 && html`<div class=${'pics' + (images.length > 1 ? ' many' : '')}>${images.map(f => html`<button key=${f.id} class="pic" aria-label=${'看大图 ' + f.name} onClick=${() => set({ modal: { type: 'image', file: f } })}><img src=${'/files/' + f.id} alt=${f.name} loading="lazy"/></button>`)}</div>`}
     ${rest.map(f => {
       const inner = html`<span class="glyph"><${Icon} name="file" size=${18}/></span><span class="pack-name"><b title=${f.name}>${f.name}</b><small>${size(f.size)}</small></span>`
-      return store.host ? html`<button key=${f.id} class="pack" aria-label=${'打开 ' + f.name} onClick=${() => act('openFile', { id: f.id })}>${inner}</button>` : html`<a key=${f.id} class="pack" href=${'/files/' + f.id} download=${f.name}>${inner}</a>`
+      return html`<button key=${f.id} class="pack" aria-label=${'打开 ' + f.name} onClick=${() => set({ modal: { type: 'work', id: 'f:' + f.id } })}>${inner}</button>`
     })}
   </div>`
 }
