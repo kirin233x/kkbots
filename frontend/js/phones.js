@@ -78,7 +78,7 @@ export function Phones() {
   }
   return html`<div class="phones">
     <${Presence}>${code && html`<div class="pairing">
-      <div class=${'code' + (code.dead ? ' dead' : '')}><svg viewBox=${`-3 -3 ${code.size + 6} ${code.size + 6}`} role="img" aria-label="绑定二维码" shape-rendering="crispEdges"><rect x="-3" y="-3" width=${code.size + 6} height=${code.size + 6} fill="#fff"/><path d=${code.path} fill="#111"/></svg>
+      <div class=${'qr' + (code.dead ? ' dead' : '')}><svg viewBox=${`-3 -3 ${code.size + 6} ${code.size + 6}`} role="img" aria-label="绑定二维码" shape-rendering="crispEdges"><rect x="-3" y="-3" width=${code.size + 6} height=${code.size + 6} fill="#fff"/><path d=${code.path} fill="#111"/></svg>
         ${code.dead && html`<button class="primary" onClick=${open}>换一个</button>`}</div>
       <div class="pair-how"><ol><li>手机装好 kkbots 并打开</li><li>按「扫码绑定」，对准左边</li></ol>
         <p class="faint">手机和电脑要在同一个 Wi-Fi，或者都开着 Tailscale。系统问要不要允许连入时，选允许。二维码 5 分钟内有效，只能用一次。</p>

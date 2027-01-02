@@ -215,7 +215,7 @@ export function select(chatId) {
   const list = ordered().flatMap(c => [c, ...topicsOf(c.id)])
   const at = id => list.findIndex(c => c.id === id)
   const from = store.view === 'inbox' ? -1 : at(store.chat)
-  set({ chat: chatId, view: 'chat', dir: at(chatId) >= from ? 1 : -1 })
+  set({ home: false, chat: chatId, view: 'chat', dir: at(chatId) >= from ? 1 : -1 })
   load(chatId).then(markRead)
 }
 

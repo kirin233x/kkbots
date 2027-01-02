@@ -10,7 +10,7 @@ import { Brain, Folder } from './brain.js'
 import { Changes } from './changes.js'
 import { Picture } from './files.js'
 import { Peek, Works } from './works.js'
-import { PhoneSettings } from './phone.js'
+import { PhoneBot, PhoneSettings } from './phone.js'
 import { RoutineEditor } from './routines.js'
 import { Skills } from './skills.js'
 import { Upkeep } from './memory.js'
@@ -188,6 +188,7 @@ function Switcher() {
     { key: 'common', name: '通识', icon: 'book', run: () => set({ modal: { type: 'common' } }) },
     { key: 'settings', name: '设置', icon: 'gear', run: () => set({ modal: { type: 'settings' } }) },
   ]
+  if (store.phone) commands.splice(0, commands.length, { key: 'settings', name: '设置', icon: 'gear', run: () => set({ modal: { type: 'phone' } }) })
   const items = [...ordered().flatMap(c => [c, ...topicsOf(c.id)]).map(c => ({ key: c.id, name: chatName(c), chat: c, run: () => { close(); select(c.id) } })), ...commands].filter(x => x.name.toLowerCase().includes(q))
   const first = items.length
   for (const h of hits) items.push({ key: h.id, hit: h, name: h.text, run: () => { close(); jump(h) } })
@@ -215,7 +216,7 @@ function Switcher() {
 
 function dialog(m) {
   switch (m?.type) {
-    case 'bot': return bot(m.id) && html`<${BotEditor} key=${'bot' + m.id} id=${m.id} tab=${m.tab}/>`
+    case 'bot': return bot(m.id) && store.phone ? html`<${PhoneBot} key=${'bot' + m.id} id=${m.id} tab=${m.tab} close=${close}/>` : bot(m.id) && html`<${BotEditor} key=${'bot' + m.id} id=${m.id} tab=${m.tab}/>`
     case 'group': return html`<${GroupEditor} key=${'group' + m.id} id=${m.id}/>`
     case 'settings': return html`<${Settings} key="settings" page=${m.page}/>`
     case 'common': return html`<${Common} key="common"/>`

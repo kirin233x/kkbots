@@ -12,6 +12,7 @@ import { Files, addFiles } from './files.js'
 import { QuotaTag } from './accounts.js'
 import { ActivityButton } from './activity-view.js'
 import { goBack } from './phone.js'
+import { openMenu } from './menu.js'
 import { StateTag, dispatchOf, doing, taskState } from './status.js'
 
 function Header({ c }) {
@@ -20,6 +21,7 @@ function Header({ c }) {
   useCatalog(b?.backend, !!b?.model)
   const root = c.parent && chat(c.parent)
   const toggle = panel => set({ panel: store.panel === panel ? null : panel })
+  if (store.phone) return html`<${PhoneTop} c=${c} root=${root} open=${open}/>`
   return html`<header class="top">
     <${Unfold}/>
     ${root ? html`<button class="title from" title=${'回到' + root.name} onClick=${() => select(root.id)}>${root.name}</button><span class="slash">/</span><button class="title" title=${c.name + '\n点一下改名'} onClick=${() => renameTopic(c)}><${Roll} text=${c.name}/></button>`
@@ -34,6 +36,30 @@ function Header({ c }) {
       <${Icon} name="tasks"/>${open ? html`<${Roll} cls="count" text=${String(open)}/>` : null}
     </button>
     <button class="tool" data-tip="详情" aria-label="详情" aria-pressed=${store.panel === 'info'} onClick=${() => toggle('info')}><${Icon} name="info"/></button>
+  </header>`
+}
+
+// PhoneTop 是手机上的顶栏：名字下面一行说谁在忙，少用的收进菜单，名字才放得下。
+function PhoneTop({ c, root, open }) {
+  const trusted = store.state.trusts?.[c.id]
+  const b = c.kind === 'dm' && bot(c.members[0])
+  const run = b && store.state.runs.find(r => r.chatId === c.id && r.status === 'running')
+  const more = [
+    { text: trusted ? '收回放手' : '放手：不问我，做完再汇总', run: () => act('setTrust', { chatId: c.id, yes: !trusted }) },
+    c.lastSeq > 0 && { text: '开个新话题', run: () => newTopic(c) },
+    c.parent && { text: '给话题改名', run: () => renameTopic(c) },
+    c.kind === 'group' && { text: '工作动态', run: () => set({ panel: 'activity' }) },
+    { text: '详情', run: () => set({ panel: 'info' }) },
+  ]
+  return html`<header class="top phone-top">
+    <${Unfold}/>
+    <div class="phone-title">
+      <button class="title" onClick=${() => set({ panel: 'info' })}><span>${c.name}</span>${trusted && html`<${Icon} name="moon" size=${14}/>`}</button>
+      <div class="phone-sub">${c.kind === 'group' && html`<${ActivityButton} c=${c}/>`}
+        <span class=${run ? 'now' : ''}>${trusted ? '放手中' : run ? doing(run) || '在想' : root ? root.name + '的话题' : b ? brainText(b, true) : c.members.map(name).join('、')}</span></div>
+    </div>
+    <button class="tool" aria-label="任务" onClick=${() => set({ panel: 'tasks' })}><${Icon} name="tasks" size=${21}/>${open ? html`<i class="badge">${open}</i>` : null}</button>
+    <button class="tool" aria-label="更多" onClick=${e => openMenu(e, more)}><${Icon} name="more" size=${21}/></button>
   </header>`
 }
 

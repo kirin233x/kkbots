@@ -81,8 +81,11 @@ final class Walk: XCTestCase {
         XCUIDevice.shared.press(.home)
         guard let dir = env["KKBOTS_SHOTS"] else { return }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let note = board.otherElements.matching(identifier: "NotificationShortLookView").firstMatch
+        let note = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '想要推送代码'")).firstMatch
         try "1".write(toFile: "\(dir)/ready-for-push", atomically: true, encoding: .utf8)
+        // 横幅只停几秒，到通知中心里找才稳。
+        sleep(10)
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.005)).press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.9)))
         wait(note, "推送的通知", 60)
         shot("7-push")
         note.tap()

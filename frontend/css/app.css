@@ -1186,10 +1186,10 @@ body.mac .preferences nav h2 { height: 55px; margin-left: 0; padding: 11px 0 12p
 .phones .set > .icon { color: var(--muted); flex: none; }
 .phones .set > span { flex: 1; }
 .pairing { display: flex; gap: 24px; align-items: center; padding: 8px 0 20px; animation: in .4s; }
-.code { position: relative; width: 216px; flex: none; border-radius: var(--r3); overflow: hidden; box-shadow: var(--near); }
-.code svg { display: block; width: 100%; }
-.code.dead svg { opacity: .12; }
-.code button { position: absolute; inset: 0; margin: auto; width: fit-content; }
+.qr { position: relative; width: 216px; flex: none; border-radius: var(--r3); overflow: hidden; box-shadow: var(--near); }
+.qr svg { display: block; width: 100%; }
+.qr.dead svg { opacity: .12; }
+.qr button { position: absolute; inset: 0; margin: auto; width: fit-content; }
 .lock-form { margin: 12px 0; padding: 16px 20px; border-radius: var(--r3); background: var(--fill); animation: in .3s; }
 .lock-form h3 { margin: 0 0 6px; font-size: var(--f3); font-weight: 500; }
 .lock-form .set input.bare { max-width: 160px; }
@@ -1218,7 +1218,28 @@ body.phone .top .title { font-size: 17px; }
 body.phone .brain-tag { display: none; }
 body.phone input, body.phone textarea { font-size: 16px; }
 body.phone .composer-wrap { padding: 0 10px 10px; }
-body.phone .reply-to { display: none; }
+body.phone .turn-tools { display: none; }
+body.phone .turn[data-picked] .turn-tools { display: flex; height: 40px; gap: 4px; animation: in .2s; }
+body.phone .turn[data-picked] .turn-tools button { width: 40px; height: 40px; }
+body.phone .landed .of { flex: 1 0 100%; order: 1; padding-left: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.phone .landed .of ~ * { order: 2; }
+body.phone .landed .of + * { margin-left: 24px; }
+body.phone .phone-top { height: 58px; gap: 0; }
+.phone-title { flex: 1; min-width: 0; display: grid; gap: 1px; padding-left: 2px; }
+body.phone .phone-title .title { display: flex; align-items: center; gap: 6px; height: 24px; line-height: 24px; margin: 0; padding: 0; text-align: left; font-size: 17px; }
+.phone-title .title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-title .title svg { color: var(--accent-text); flex: none; }
+.phone-sub { display: flex; min-width: 0; height: 18px; font-size: var(--f1); line-height: 18px; color: var(--muted); }
+.phone-sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-sub .now { color: var(--accent-text); }
+.phone-sub:has(.work-summary) > span { display: none; }
+body.phone .phone-sub .work-summary { height: 18px; max-width: 100%; margin: 0; padding: 0; background: none; font-weight: 400; }
+body.phone .phone-sub .work-caption { display: block !important; white-space: nowrap; }
+body.phone .phone-sub .work-short { display: none !important; }
+body.phone .top .tool { position: relative; }
+.badge { position: absolute; top: 5px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: #fff; font: 600 10px/16px system-ui, sans-serif; text-align: center; }
+body.phone .menu.floating { min-width: 200px; }
+body.phone .menu.floating button { height: 46px; font-size: var(--f4); }
 body.phone [data-tip]::after { display: none; }
 body.phone .turn { touch-action: pan-y; }
 .pull { position: fixed; right: 14px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 99px; background: var(--fill-2); color: var(--accent-text); z-index: 9; pointer-events: none; animation: pop-in .3s var(--bounce); }
@@ -1258,3 +1279,11 @@ body.phone .modal.peek, body.phone .modal.changes { height: 96%; max-height: 96%
 .lost-face i { width: 14px; height: 3px; border-radius: 9px; background: var(--muted); }
 .rows .as-row { padding-left: 0; padding-right: 0; width: 100%; height: auto; background: none; border-radius: 0; text-align: left; font-weight: 400; color: inherit; }
 .as-row > span { flex: 1; }
+body.phone .segments { overflow-x: auto; scrollbar-width: none; }
+body.phone .segments button { flex: none; }
+body.phone .modal .set { flex-wrap: wrap; }
+body.phone .modal .set > .segments { flex: 1 1 100%; }
+body.phone .modal.palette { align-self: start; margin: 12px 0 0; width: calc(100% - 24px); border-radius: 24px; animation: in .24s; }
+.back-to { display: inline-flex; align-items: center; gap: 6px; height: 40px; font-size: var(--f4); }
+.tab-page.read { min-height: 220px; }
+body.phone .modal .path { white-space: normal; overflow-wrap: anywhere; }

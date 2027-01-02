@@ -9,7 +9,7 @@ import { Create } from './create.js'
 import { ConfirmHost, Toasts, Icon, confirm } from './ui.js'
 import { Items, Presence, Roll } from './motion.js'
 import { Menus } from './menu.js'
-import { Home, Lost, Offline, startPhone, layered, edgeSwipe, swipeReply } from './phone.js'
+import { Home, Lost, Offline, startPhone, layered } from './phone.js'
 
 function Inbox() {
   const cards = store.state.cards
@@ -89,7 +89,7 @@ function App() {
     if (!behind && document.activeElement?.closest('.leaving')) document.querySelector('.composer textarea')?.focus({ preventScroll: true })
   }, [behind])
 
-  useEffect(() => { if (store.phone) { startPhone(); edgeSwipe(); swipeReply() } }, [store.phone])
+  useEffect(() => { if (store.phone) startPhone() }, [store.phone])
   useEffect(layered)
 
   if (!store.ready) return html`${store.lost && html`<${Lost} retry=${store.lost.retry}/>`}<${Toasts}/>`

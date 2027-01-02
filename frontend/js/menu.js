@@ -19,7 +19,7 @@ function Menu({ m }) {
   const [pages, setPages] = useState([m.items])
   const items = pages.at(-1)
   useLayoutEffect(() => {
-    const el = box.current, r = el.getBoundingClientRect()
+    const el = box.current, r = { width: el.offsetWidth, height: el.offsetHeight } // 进场时是缩小的，不能量画面上的大小
     el.style.left = Math.max(8, Math.min(m.x, innerWidth - r.width - 8)) + 'px'
     el.style.top = Math.max(8, Math.min(m.y, innerHeight - r.height - 8)) + 'px'
     el.querySelector('button')?.focus({ preventScroll: true })

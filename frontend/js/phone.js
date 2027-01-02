@@ -1,7 +1,9 @@
 // 手机应用里多出来的：首页、返回手势、断线提示、和系统打交道的几件事。
 import { html, render, useState, useEffect, useRef } from '../vendor/preact-htm.js'
 import { store, set, act, select, bot, chat, chatName, name, topicsOf, layout, waiting, toast, replyTo } from './store.js'
-import { Icon, Modal, Toggle, confirm, time } from './ui.js'
+import { Icon, Modal, Segments, Toggle, confirm, time } from './ui.js'
+import { Markdown } from './markdown.js'
+import { brainText } from './brain.js'
 import { Avatar, Cluster, moodOf } from './shape.js'
 import { Items, Presence } from './motion.js'
 import { doing, taskState } from './status.js'
@@ -26,6 +28,7 @@ const layers = [
   [() => !store.home, () => set({ home: true, view: 'chat' })],
   [() => !store.home && store.view === 'chat' && store.panel, () => set({ panel: null })],
   [() => store.modal || store.create, () => set({ modal: null, create: null })],
+  [() => store.menu, () => set({ menu: null })],
   [() => store.confirm, () => { store.confirm?.resolve(false); set({ confirm: null }) }],
 ]
 const depth = () => layers.filter(([on]) => on()).length
@@ -40,7 +43,13 @@ export function layered() {
 
 export function goBack() { history.back() }
 
+// 启动那一下，界面库可能把同一个 effect 跑两遍，监听只能装一份。
+let started = false
 export function startPhone() {
+  if (started) return
+  started = true
+  edgeSwipe()
+  swipeReply()
   document.body.classList.add('phone')
   history.replaceState({ depth: 0 }, '', '/')
   addEventListener('popstate', e => {
@@ -67,8 +76,8 @@ window.kkOpen = async id => {
   }
 }
 
-// 在一条消息上往左划，就是回复它。
-export function swipeReply() {
+// 在一条消息上往左划，就是引用它。
+function swipeReply() {
   let at = null, turn = null, hint = null
   const end = ok => {
     if (turn) { turn.style.transition = 'transform .28s var(--glide)'; turn.style.transform = ''; const t = turn; setTimeout(() => { t.style.transition = '' }, 300) }
@@ -92,12 +101,20 @@ export function swipeReply() {
       hint = document.createElement('span')
       hint.className = 'pull'
       hint.style.top = Math.min(innerHeight - 120, Math.max(70, e.touches[0].clientY - 18)) + 'px'
-      render(html`<${Icon} name="reply" size=${18}/>`, hint)
+      render(html`<${Icon} name="replyBubble" size=${18}/>`, hint)
       document.body.append(hint)
     } else if (dx > -56 && hint) { hint.remove(); hint = null }
   }, { passive: true })
   addEventListener('touchend', () => end(!!hint))
   addEventListener('touchcancel', () => end(false))
+  // 手机没有鼠标：点一下消息，下面才露出时间、引用、复制这些；再点一下收起。
+  addEventListener('click', e => {
+    const old = document.querySelector('.turn[data-picked]')
+    if (e.target.closest('.turn-tools')) return
+    const on = !e.target.closest('button, a, input, .card, .jobs') && !String(getSelection()) && e.target.closest('.turn[id]')
+    if (old) delete old.dataset.picked
+    if (on && on !== old) on.dataset.picked = ''
+  })
 }
 
 // ---- 首页 ----
@@ -183,6 +200,29 @@ export function Lost({ retry }) {
     <button class="quiet" onClick=${async () => { await link('unpair', {}); location.replace('/') }}>换一台电脑</button></section>`
 }
 
+// ---- 成员 ----
+
+// PhoneBot 是手机上看成员的窗口。只能看，改在电脑上。
+export function PhoneBot({ id, tab: first, close }) {
+  const b = bot(id)
+  const [tab, setTab] = useState(first || 'profile')
+  const [files, setFiles] = useState(null)
+  const [skill, setSkill] = useState(null)
+  useEffect(() => { act('botFiles', { id }).then(f => f && setFiles(f)) }, [id])
+  const open = async s => { const out = await act('skill', { id, name: s.name }); if (out) setSkill({ name: s.name, text: out.text.replace(/^---[\s\S]*?\n---\n/, '') }) }
+  const tabs = html`<${Segments} label="栏目" value=${tab} onChange=${t => { setTab(t); setSkill(null) }} options=${[['profile', '资料'], ['soul', '人格'], ['memory', '记忆'], ['skills', '技能']]}/>`
+  const text = (t, none) => files === null ? html`<p class="blank">正在取…</p>` : t?.trim() ? html`<${Markdown} text=${t}/>` : html`<p class="blank">${none}</p>`
+  const page = {
+    profile: () => html`<div class="portrait"><${Avatar} id=${id} size=${84} mood=${moodOf(id)} live=${true}/><h3>${b.name}</h3><p>${b.intro}</p></div>
+      <div class="rows"><div class="set"><span>后端</span><span class="muted">${brainText(b)}</span></div><div class="set"><span>工作目录<small class="path">${b.workdir}</small></span></div></div>`,
+    soul: () => text(files?.soul, '还没写'),
+    memory: () => text(files?.memory, '还没有记下什么'),
+    skills: () => skill ? html`<button class="link back-to" onClick=${() => setSkill(null)}><${Icon} name="back" size=${15}/>${skill.name}</button><${Markdown} text=${skill.text}/>`
+      : files?.skills?.length ? html`<div class="skills">${files.skills.map(s => html`<button class="skill" key=${s.name} onClick=${() => open(s)}><span><b>${s.name}</b><small>${s.summary || '没写什么时候用'}</small></span></button>`)}</div>` : text('', '还没有技能'),
+  }
+  return html`<${Modal} title=${b.name} head=${tabs} onClose=${close} size="wide"><div class="tab-page read" key=${tab + (skill?.name || '')}>${page[tab]()}</div><p class="faint">要改在电脑上。</p></${Modal}>`
+}
+
 // ---- 手机上的设置 ----
 
 export function PhoneSettings({ close }) {
@@ -199,12 +239,13 @@ export function PhoneSettings({ close }) {
       ${[['time', '展示时间'], ['copy', '展示复制按钮'], ['process', '展示思考过程']].map(([key, label]) => html`<div class="set" key=${key}><span>${label}</span><${Toggle} label=${label} on=${store.display[key]} onChange=${v => set({ display: { ...store.display, [key]: v } })}/></div>`)}
       <button class="set as-row" onClick=${() => { if (!native('notices')) toast('在手机的系统设置里改') }}><span>通知<small>要你决定、做完了、出错了</small></span><${Icon} name="right" size=${16}/></button>
     </div>
+    <p class="faint">点一下消息，能看时间、引用和复制；往左划也是引用。</p>
     <p class="faint">改 bot、工作目录、账号和授权，要在电脑上。</p>
   </${Modal}>`
 }
 
 // 从左边缘往右划回上一层。iPhone 系统自带，这里只管别的。
-export function edgeSwipe() {
+function edgeSwipe() {
   if (window.webkit?.messageHandlers?.kk) return
   let from = null
   addEventListener('touchstart', e => { from = e.touches.length === 1 && e.touches[0].clientX < 24 && depth() ? e.touches[0] : null }, { passive: true })
