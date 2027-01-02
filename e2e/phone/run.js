@@ -128,6 +128,18 @@ async function walk(p, { bind, again, back }) {
   await shot('home')
   const send = async text => { await p.fill('.composer textarea', text); await hit('.go:not([disabled])') }
   await hit('.talk:has-text("工作群")')
+  // 空聊天里弹键盘，输入框只往上走，不来回。
+  if (kind === 'web') {
+    await rest(700)
+    const y = await p.evaluate(slow => new Promise(done => {
+      const at = () => Math.round(document.querySelector('.composer-wrap').getBoundingClientRect().y), out = [at()], t0 = performance.now()
+      kkKeyboard(300, 250)
+      const f = t => { out.push(at()); t - t0 < 700 * slow ? requestAnimationFrame(f) : done(out) }
+      requestAnimationFrame(f)
+    }), slow)
+    ok('空聊天里弹键盘，输入框不跳', y.every((v, i) => !i || v <= y[i - 1]) && y[0] - y.at(-1) === 300)
+    await p.evaluate(() => kkKeyboard(0, 0))
+  }
   await send('@开发 做个报告')
   await p.waitForSelector('.landed button:has-text("index.html")')
   await shot('chat')

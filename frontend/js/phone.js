@@ -269,6 +269,11 @@ const settle = (el, to, then) => {
   el.style.transform = to
   setTimeout(then, 300)
 }
+// 最近 0.1 秒的平均速度，每毫秒多少点。只看最后两下的话，一点抖动就会误判。
+const speed = () => {
+  const list = []
+  return { add(v, t) { list.push([v, t]); while (list.length > 2 && t - list[0][1] > 100) list.shift() }, now(t) { const [a, b] = [list[0], list.at(-1)]; return !a || t - b[1] > 120 ? 0 : (b[0] - a[0]) / Math.max(16, b[1] - a[1]) } }
+}
 const frames = fn => requestAnimationFrame(() => requestAnimationFrame(fn))
 
 function edgeSwipe() {
@@ -284,7 +289,7 @@ function edgeSwipe() {
     const t = e.touches[0]
     if (e.touches.length !== 1 || t.clientX > 28) return
     g = begin(t)
-    if (g?.el) Object.assign(g, { x: t.clientX, y: t.clientY, w: innerWidth, last: t.clientX, at: e.timeStamp, v: 0 })
+    if (g?.el) Object.assign(g, { x: t.clientX, y: t.clientY, w: innerWidth, last: t.clientX, v: speed() })
     else g = null
   }, { passive: true })
   addEventListener('touchmove', e => {
@@ -299,18 +304,17 @@ function edgeSwipe() {
       if (g.under) { g.under.style.transition = 'none'; set({ peek: true }) } // 下面的首页要先画成最新的
     }
     e.preventDefault()
-    g.v = (t.clientX - g.last) / Math.max(1, e.timeStamp - g.at) * .6 + g.v * .4
+    g.v.add(t.clientX, e.timeStamp)
     g.last = t.clientX
-    g.at = e.timeStamp
     const x = Math.max(0, dx)
     g.el.style.transform = `translate3d(${x}px, 0, 0)`
     if (g.under) g.under.style.transform = `translate3d(${-22 * (1 - x / g.w)}%, 0, 0)`
   }, { passive: false })
-  const end = () => {
+  const end = e => {
     const me = g
     g = null
     if (!me?.on) return
-    const go = me.v > .3 || me.v > -.2 && me.last - me.x > me.w * .4
+    const v = me.v.now(e.timeStamp), go = v > .3 || v > -.2 && me.last - me.x > me.w * .4
     if (go) native('buzz')
     if (me.under) settle(me.under, go ? 'translate3d(0, 0, 0)' : 'translate3d(-22%, 0, 0)', () => {})
     settle(me.el, go ? 'translate3d(104%, 0, 0)' : 'translate3d(0, 0, 0)', () => {
@@ -333,24 +337,23 @@ function dragDown() {
   let g = null
   addEventListener('touchstart', e => {
     const head = e.touches.length === 1 && e.target.closest('.modal > header'), t = e.touches[0]
-    g = head && !e.target.closest('button, input, .segments') ? { el: head.parentNode, y: t.clientY, last: t.clientY, at: e.timeStamp, v: 0 } : null
+    g = head && !e.target.closest('button, input, .segments') ? { el: head.parentNode, y: t.clientY, last: t.clientY, v: speed() } : null
   }, { passive: true })
   addEventListener('touchmove', e => {
     if (!g) return
     const y = e.touches[0].clientY
-    g.v = (y - g.last) / Math.max(1, e.timeStamp - g.at) * .6 + g.v * .4
+    g.v.add(y, e.timeStamp)
     g.last = y
-    g.at = e.timeStamp
     g.el.style.animation = 'none'
     g.el.style.transition = 'none'
     g.el.style.transform = `translate3d(0, ${Math.max(0, y - g.y)}px, 0)`
     e.preventDefault()
   }, { passive: false })
-  const end = () => {
+  const end = e => {
     const me = g
     g = null
     if (!me || me.last === me.y) return
-    if (me.v > .4 || me.last - me.y > me.el.offsetHeight * .35) settle(me.el, 'translate3d(0, 100%, 0)', goBack)
+    if (me.v.now(e.timeStamp) > .4 || me.last - me.y > me.el.offsetHeight * .35) settle(me.el, 'translate3d(0, 100%, 0)', goBack)
     else settle(me.el, 'translate3d(0, 0, 0)', () => { me.el.style.transition = '' })
   }
   addEventListener('touchend', end, { passive: true })

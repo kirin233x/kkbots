@@ -1300,3 +1300,9 @@ body.phone .item.fresh { animation: none; }
 body.phone .home-list, body.phone .messages, body.phone .panel-body { overscroll-behavior: contain; }
 body.phone .modal > header { touch-action: none; position: relative; }
 body.phone .modal > header::before { content: ""; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 9px; background: var(--fill-2); }
+/* 空聊天里输入框也在底部，建议放它上面。在中间的话，键盘一弹就要跳。 */
+body.phone .chat .composer-wrap { order: 2; }
+body.phone .chat .under, body.phone .chat.fresh .under { order: 1; flex: none; }
+body.phone .chat.fresh .ideas { position: static; padding-bottom: 12px; }
+body.phone { background: var(--sheet); }
+body.phone .stage { overflow: hidden; }
