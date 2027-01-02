@@ -23,6 +23,15 @@ export const ease = {
 }
 for (const [k, v] of Object.entries(ease)) document.documentElement.style.setProperty('--' + k, v)
 
+// plain 换成普通曲线。WebKit 遇到 linear() 会把动画放回主线程，手机上一忙就顿。
+export function plain() {
+  Object.assign(ease, { glide: 'cubic-bezier(.22, 1, .36, 1)', spring: 'cubic-bezier(.24, 1.2, .4, 1)', bounce: 'cubic-bezier(.3, 1.5, .5, 1)' })
+  for (const [k, v] of Object.entries(ease)) document.documentElement.style.setProperty('--' + k, v)
+  light = true
+}
+// 手机上不播会牵动排版的高度动画。
+export let light = false
+
 export function animate(el, frames, ms = 480, easing = ease.glide) {
   if (!el?.animate || calm()) return null
   return el.animate(frames, { duration: ms, easing })
@@ -130,7 +139,7 @@ export function useAutoHeight(ref) {
     run.current = null
     const to = el.offsetHeight
     last.current = to
-    if (!from || Math.abs(from - to) < 2) return
+    if (light || !from || Math.abs(from - to) < 2) return
     const a = animate(el, [{ height: from + 'px' }, { height: to + 'px' }], 420)
     if (!a) return
     el.classList.add('sizing')

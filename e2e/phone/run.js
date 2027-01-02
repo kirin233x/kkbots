@@ -45,6 +45,70 @@ function feel(file) {
   ok('iPhone 上没有来回跳' + (jumps.length ? '：' + jumps.join('；') : ''), text.includes('## 完') && !jumps.length)
 }
 
+// smooth 用真的触摸走几个动作，逐帧记位置：跟手、不回头、不和手指抢。从私聊里开始。
+async function smooth(p) {
+  const cdp = await p.context().newCDPSession(p)
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  const drag = async (x1, y1, x2, y2, steps = 14, gap = 12) => {
+    await touch('touchStart', x1, y1)
+    for (let i = 1; i <= steps; i++) { await touch('touchMove', x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); await new Promise(r => setTimeout(r, gap)) }
+    await touch('touchEnd')
+  }
+  // 记一段时间里某个东西的位置，返回走过的每一步和回头的次数。
+  const watch = (sel, axis, ms) => p.evaluate(([sel, axis, ms]) => new Promise(done => {
+    const t0 = performance.now(), out = []
+    const f = t => { const e = document.querySelector(sel); if (e) out.push(Math.round(axis === 'scroll' ? e.scrollTop : e.getBoundingClientRect()[axis])); t - t0 < ms ? requestAnimationFrame(f) : done(out) }
+    requestAnimationFrame(f)
+  }), [sel, axis, ms])
+  const turns = list => { let n = 0, dir = 0; for (let i = 1; i < list.length; i++) { const d = Math.sign(list[i] - list[i - 1]); if (d && dir && d !== dir) n++; dir = d || dir } return n }
+  const home = () => p.locator('.home:not([inert])').count()
+
+  await rest(500)
+  let path = watch('.sheet', 'x', 1100)
+  await drag(6, 400, 330, 410)
+  path = await path
+  ok('从左边缘划回首页，一路不回头', await home() === 1 && turns(path) === 0 && path.some(x => x > 60 && x < 300))
+  await p.tap('.talk:has(b:text-is("工作群"))')
+  await rest(900)
+  path = watch('.sheet', 'x', 1000)
+  await drag(6, 400, 70, 402, 14, 30)
+  path = await path
+  ok('划一点点就松手，原样弹回', await home() === 0 && turns(path) === 1 && path.at(-1) === path[0])
+
+  // 键盘：输入框和消息一起走，中途不回头，收起来回到原位。
+  const at = () => p.evaluate(() => document.querySelector('.composer-wrap').getBoundingClientRect().y)
+  const before = await at()
+  for (const [h, what] of [[300, '升起'], [0, '收起']]) {
+    path = Promise.all([watch('.composer-wrap', 'y', 700), watch('.column', 'y', 700)])
+    await p.evaluate(h => kkKeyboard(h, 250), h)
+    const [bar, column] = await path
+    ok(`键盘${what}，输入框和消息都不抖`, turns(bar) === 0 && turns(column) === 0 && Math.abs(bar.at(-1) - (before - h)) < 2)
+  }
+
+  // 正在出字时手指往上翻，程序不能往回拽。
+  await p.evaluate(() => { document.querySelector('.messages').scrollTop = 1e6 })
+  await p.fill('.composer textarea', '@开发 来个慢活')
+  await p.tap('.go:not([disabled])')
+  await p.waitForSelector('.turn.live, .work-summary')
+  await rest(300)
+  path = watch('.messages', 'scroll', 1500)
+  await drag(200, 250, 200, 480, 20, 16)
+  path = await path
+  ok('边出字边往上翻，不会被拽回去', turns(path) === 0 && path.at(-1) < path[0] - 100)
+  await p.evaluate(id => document.querySelector('.halt, .go.stop')?.click())
+  await rest(600)
+  await p.locator('.unfold').tap()
+  await p.waitForSelector('.home:not([inert])')
+  await p.tap('.home-top [aria-label="设置"]')
+  await rest(600)
+  const head = await p.locator('.modal > header h2').boundingBox()
+  await drag(head.x + 20, head.y + 10, head.x + 20, head.y + 330)
+  await p.waitForSelector('.modal', { state: 'detached' })
+  ok('弹窗往下拖就关掉', true)
+  await p.tap('.talk:has(b:text-is("开发"))')
+  await rest(500)
+}
+
 // 在一个已经打开绑定页的手机页面上走一遍。
 async function walk(p, { bind, again, back }) {
   let n = 0
@@ -182,6 +246,7 @@ const phones = {
         })
         await p.waitForSelector('.replying')
         ok('往左划就是回复')
+        await smooth(p)
         // 锁屏通知：在电脑的设置里选密钥，假的苹果收到一条。
         const apple = []
         const srv = http.createServer((q, r) => { let t = ''; q.on('data', d => { t += d }); q.on('end', () => { apple.push(t); r.end() }) }).listen(18491, '127.0.0.1')

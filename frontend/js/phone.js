@@ -5,7 +5,7 @@ import { Icon, Modal, Segments, Toggle, confirm, time } from './ui.js'
 import { Markdown } from './markdown.js'
 import { brainText } from './brain.js'
 import { Avatar, Cluster, moodOf } from './shape.js'
-import { Items, Presence } from './motion.js'
+import { Items, Presence, plain } from './motion.js'
 import { doing, taskState } from './status.js'
 
 // native 让手机系统做一件事：扫码、分享、打开链接、震一下。不在应用里时返回 false。
@@ -33,15 +33,17 @@ const layers = [
 ]
 const depth = () => layers.filter(([on]) => on()).length
 let going = false
+// iPhone 没有返回键，不用浏览器的历史：它自带的返回动画会和这里的叠着播两遍。
+const apple = !!window.webkit?.messageHandlers?.kk
 
 export function layered() {
-  if (!store.phone || !store.ready || going) return
+  if (apple || !store.phone || !store.ready || going) return
   const want = depth(), have = history.state?.depth || 0
   if (want > have) for (let i = have + 1; i <= want; i++) history.pushState({ depth: i }, '')
   else if (want < have) { going = true; history.go(want - have) }
 }
 
-export function goBack() { history.back() }
+export function goBack() { layers.filter(([on]) => on()).pop()?.[1]() }
 
 // 启动那一下，界面库可能把同一个 effect 跑两遍，监听只能装一份。
 let started = false
@@ -50,7 +52,11 @@ export function startPhone() {
   started = true
   edgeSwipe()
   swipeReply()
+  dragDown()
+  dropKeyboard()
   document.body.classList.add('phone')
+  plain()
+  document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no'
   history.replaceState({ depth: 0 }, '', '/')
   addEventListener('popstate', e => {
     const to = e.state?.depth || 0
@@ -89,13 +95,17 @@ function swipeReply() {
   addEventListener('touchstart', e => {
     const t = e.touches[0]
     turn = e.touches.length === 1 && !e.target.closest('pre, table, .card, .jobs') && e.target.closest('.turn[id]') || null
+    if (t.clientX < 28) turn = null // 那是返回手势的地方
     at = turn && { x: t.clientX, y: t.clientY }
   }, { passive: true })
   addEventListener('touchmove', e => {
     if (!at) return
     const dx = e.touches[0].clientX - at.x, dy = e.touches[0].clientY - at.y
-    if (Math.abs(dy) > 24 && dx > -40) return end(false)
-    if (dx > -12) return
+    if (!at.way) { // 先看清是横着还是竖着，竖着就完全不管
+      if (Math.hypot(dx, dy) < 10) return
+      if (-dx < Math.abs(dy) * 1.5) { at = turn = null; return }
+      at.way = true
+    }
     turn.style.transform = `translateX(${Math.max(dx, -84) * .7}px)`
     if (dx < -64 && !hint) {
       hint = document.createElement('span')
@@ -119,7 +129,7 @@ function swipeReply() {
 
 // ---- 首页 ----
 
-const plain = s => (s || '').replace(/\s+/g, ' ')
+const oneLine = s => (s || '').replace(/\s+/g, ' ')
 
 function when(t) {
   if (!t || t.startsWith('0001')) return ''
@@ -137,7 +147,7 @@ function Talk({ c }) {
   return html`<button class=${'talk' + (c.parent ? ' topic' : '')} onClick=${() => openChat(c.id)}>
     ${c.parent ? html`<span class="twig-in"><${Icon} name="topic" size=${18}/></span>` : c.kind === 'dm' ? html`<${Avatar} id=${c.members[0]} size=${46} mood=${moodOf(c.members[0], c.id)} live=${true}/>` : html`<${Cluster} ids=${c.members} size=${46} busy=${!!run}/>`}
     <span class="talk-in"><span class="talk-top"><b>${c.name}</b><time>${when(c.lastAt)}</time></span>
-      <span class="talk-more"><span class=${now ? 'now' : ''}>${now ? (c.kind === 'dm' ? now : `${name(run.botId)}：${now}`) : plain(c.preview) || (c.kind === 'dm' ? bot(c.members[0])?.intro : '还没说过话')}</span>
+      <span class="talk-more"><span class=${now ? 'now' : ''}>${now ? (c.kind === 'dm' ? now : `${name(run.botId)}：${now}`) : oneLine(c.preview) || (c.kind === 'dm' ? bot(c.members[0])?.intro : '还没说过话')}</span>
       ${need ? html`<i class="needs">${need}</i>` : unread ? html`<i class="dot"></i>` : null}</span></span>
   </button>`
 }
@@ -183,7 +193,14 @@ export function Offline() {
     setBusy(false)
     if (!out?.ok) toast('还是没连上。电脑要醒着，手机和它在同一个 Wi-Fi，或者都开着 Tailscale')
   }
-  return html`<${Presence}>${store.phone && !store.online && html`<button class="offline-bar" role="status" disabled=${busy} onClick=${retry}><span class="spin"></span>${busy ? '正在找电脑…' : '没连上电脑，点一下重试'}</button>`}</${Presence}>`
+  // 从后台回来、换网络时会断一下，马上就好的不吓人。
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    if (store.online) return setLate(false)
+    const t = setTimeout(() => setLate(true), 2500)
+    return () => clearTimeout(t)
+  }, [store.online])
+  return html`<${Presence}>${late && !store.online && html`<button class="offline-bar" role="status" disabled=${busy} onClick=${retry}><span class="spin"></span>${busy ? '正在找电脑…' : '没连上电脑，点一下重试'}</button>`}</${Presence}>`
 }
 
 // Lost 是一打开就没连上时的整页。
@@ -244,14 +261,141 @@ export function PhoneSettings({ close }) {
   </${Modal}>`
 }
 
-// 从左边缘往右划回上一层。iPhone 系统自带，这里只管别的。
+// ---- 手势：从左边缘划回上一层、把弹窗往下拖掉，都跟着手指走 ----
+
+const quick = 'transform .3s cubic-bezier(.22, 1, .36, 1)'
+const settle = (el, to, then) => {
+  el.style.transition = quick
+  el.style.transform = to
+  setTimeout(then, 300)
+}
+const frames = fn => requestAnimationFrame(() => requestAnimationFrame(fn))
+
 function edgeSwipe() {
-  if (window.webkit?.messageHandlers?.kk) return
-  let from = null
-  addEventListener('touchstart', e => { from = e.touches.length === 1 && e.touches[0].clientX < 24 && depth() ? e.touches[0] : null }, { passive: true })
-  addEventListener('touchend', e => {
-    const t = e.changedTouches[0]
-    if (from && t.clientX - from.clientX > 70 && Math.abs(t.clientY - from.clientY) < 60) goBack()
-    from = null
+  let g = null
+  const begin = t => {
+    if (store.modal || store.create || store.confirm || store.menu || !store.ready) return null
+    if (store.panel && !store.home && store.view === 'chat') return { el: document.querySelector('.panel'), done: () => set({ panel: null }) }
+    if (!store.home) return { el: document.querySelector('.sheet'), under: document.querySelector('.home'), done: () => set({ home: true, view: 'chat' }) }
+    return null
+  }
+  addEventListener('touchstart', e => {
+    g = null
+    const t = e.touches[0]
+    if (e.touches.length !== 1 || t.clientX > 28) return
+    g = begin(t)
+    if (g?.el) Object.assign(g, { x: t.clientX, y: t.clientY, w: innerWidth, last: t.clientX, at: e.timeStamp, v: 0 })
+    else g = null
+  }, { passive: true })
+  addEventListener('touchmove', e => {
+    if (!g) return
+    const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y
+    if (!g.on) {
+      if (Math.hypot(dx, dy) < 8) return
+      if (dx < Math.abs(dy)) { g = null; return }
+      g.on = true
+      document.activeElement?.blur?.()
+      g.el.style.transition = 'none'
+      if (g.under) { g.under.style.transition = 'none'; set({ peek: true }) } // 下面的首页要先画成最新的
+    }
+    e.preventDefault()
+    g.v = (t.clientX - g.last) / Math.max(1, e.timeStamp - g.at) * .6 + g.v * .4
+    g.last = t.clientX
+    g.at = e.timeStamp
+    const x = Math.max(0, dx)
+    g.el.style.transform = `translate3d(${x}px, 0, 0)`
+    if (g.under) g.under.style.transform = `translate3d(${-22 * (1 - x / g.w)}%, 0, 0)`
+  }, { passive: false })
+  const end = () => {
+    const me = g
+    g = null
+    if (!me?.on) return
+    const go = me.v > .3 || me.v > -.2 && me.last - me.x > me.w * .4
+    if (go) native('buzz')
+    if (me.under) settle(me.under, go ? 'translate3d(0, 0, 0)' : 'translate3d(-22%, 0, 0)', () => {})
+    settle(me.el, go ? 'translate3d(104%, 0, 0)' : 'translate3d(0, 0, 0)', () => {
+      // 手已经把它划走了，状态跟上时不能再播一遍。
+      document.body.classList.add('still')
+      if (go) me.done()
+      set({ peek: false })
+      frames(() => {
+        if (!go || me.under) for (const x of [me.el, me.under]) if (x) { x.style.transition = x.style.transform = '' }
+        frames(() => document.body.classList.remove('still'))
+      })
+    })
+  }
+  addEventListener('touchend', end, { passive: true })
+  addEventListener('touchcancel', end, { passive: true })
+}
+
+// 按住弹窗的标题往下拖，就是关掉。
+function dragDown() {
+  let g = null
+  addEventListener('touchstart', e => {
+    const head = e.touches.length === 1 && e.target.closest('.modal > header'), t = e.touches[0]
+    g = head && !e.target.closest('button, input, .segments') ? { el: head.parentNode, y: t.clientY, last: t.clientY, at: e.timeStamp, v: 0 } : null
+  }, { passive: true })
+  addEventListener('touchmove', e => {
+    if (!g) return
+    const y = e.touches[0].clientY
+    g.v = (y - g.last) / Math.max(1, e.timeStamp - g.at) * .6 + g.v * .4
+    g.last = y
+    g.at = e.timeStamp
+    g.el.style.animation = 'none'
+    g.el.style.transition = 'none'
+    g.el.style.transform = `translate3d(0, ${Math.max(0, y - g.y)}px, 0)`
+    e.preventDefault()
+  }, { passive: false })
+  const end = () => {
+    const me = g
+    g = null
+    if (!me || me.last === me.y) return
+    if (me.v > .4 || me.last - me.y > me.el.offsetHeight * .35) settle(me.el, 'translate3d(0, 100%, 0)', goBack)
+    else settle(me.el, 'translate3d(0, 0, 0)', () => { me.el.style.transition = '' })
+  }
+  addEventListener('touchend', end, { passive: true })
+  addEventListener('touchcancel', end, { passive: true })
+}
+
+// ---- 键盘 ----
+
+// iPhone 的应用在键盘起落时叫它。h 是键盘盖住的高度。输入框和消息用和键盘一样的曲线一起走，排版只变一次。
+let kb = 0
+window.kkKeyboard = (h, ms) => {
+  const d = h - kb
+  if (!d) return
+  kb = h
+  const root = document.documentElement, put = () => root.style.setProperty('--kb', h + 'px')
+  const go = (el, from, to) => el?.animate([{ transform: `translateY(${from}px)` }, { transform: `translateY(${to}px)` }], { duration: ms, easing: 'cubic-bezier(.38, .7, .125, 1)', fill: d > 0 ? 'forwards' : 'none' })
+  const modal = document.querySelector('.modal')
+  if (modal) { put(); go(modal, d, 0)?.finished.then(a => a.cancel(), () => {}); return }
+  const box = document.querySelector('.messages'), bar = document.querySelector('.composer-wrap'), column = box?.firstElementChild
+  if (!box || !bar || !ms) return put()
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60
+  if (d > 0) {
+    const shift = stick ? Math.max(0, box.scrollHeight - (box.clientHeight - d)) - box.scrollTop : 0
+    const all = [go(bar, 0, -d), shift > 0 && go(column, 0, -shift)].filter(Boolean)
+    all[0].finished.then(() => { // 走完再改排版，画面上看不出换了
+      if (kb === h) put()
+      if (stick) box.scrollTop = box.scrollHeight
+      all.forEach(a => a.cancel())
+    }, () => {})
+  } else {
+    const was = box.scrollTop
+    bar.getAnimations().forEach(a => a.cancel())
+    column.getAnimations().forEach(a => a.cancel())
+    put()
+    if (stick) box.scrollTop = box.scrollHeight
+    go(bar, d, 0)
+    if (was > box.scrollTop) go(column, box.scrollTop - was, 0)
+  }
+}
+
+// 往下划消息时收起键盘，和系统的聊天一样。
+function dropKeyboard() {
+  let y = 0
+  addEventListener('touchstart', e => { y = e.target.closest('.messages') ? e.touches[0].clientY : 0 }, { passive: true })
+  addEventListener('touchmove', e => {
+    if (y && e.touches[0].clientY - y > 36 && document.activeElement?.closest?.('.composer')) { document.activeElement.blur(); y = 0 }
   }, { passive: true })
 }

@@ -455,8 +455,18 @@ func (u *UI) events(w http.ResponseWriter, r *http.Request) {
 	flusher.Flush()
 	ping := time.NewTicker(20 * time.Second)
 	defer ping.Stop()
+	// 手机上攒 80 毫秒发一次，同一样东西只发最新的：干活时一秒能变十几次，手机不用每次都整页重画。
+	var waiting batch
+	var due <-chan time.Time
 	for {
 		select {
+		case <-due:
+			due = nil
+			for _, e := range waiting.take() {
+				if err := send(w, e); err != nil {
+					return
+				}
+			}
 		case <-r.Context().Done():
 			return
 		case <-ping.C:
@@ -465,15 +475,56 @@ func (u *UI) events(w http.ResponseWriter, r *http.Request) {
 			if !ok { // 跟不上了，让界面重连后整体刷新
 				return
 			}
-			b, err := json.Marshal(e)
-			if err != nil {
-				log.Print(err)
+			if u.Phone {
+				if waiting.add(e); due == nil {
+					due = time.After(80 * time.Millisecond)
+				}
 				continue
 			}
-			fmt.Fprintf(w, "data: %s\n\n", b)
+			if err := send(w, e); err != nil {
+				return
+			}
 		}
 		flusher.Flush()
 	}
+}
+
+func send(w io.Writer, e core.Event) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		log.Print(err)
+		return nil
+	}
+	_, err = fmt.Fprintf(w, "data: %s\n\n", b)
+	return err
+}
+
+// batch 攒着要发的事。后来的顶掉同一样东西先前的那份，排在后来的位置。
+type batch struct {
+	list []core.Event
+	keys []string
+}
+
+func (b *batch) add(e core.Event) {
+	key := ""
+	switch {
+	case e.State != nil:
+		key = "state"
+	case e.Message != nil:
+		key = "m" + e.Message.ID
+	case e.Stream != nil:
+		key = "s" + e.Stream.RunID
+	}
+	if i := slices.Index(b.keys, key); key != "" && i >= 0 {
+		b.list, b.keys = slices.Delete(b.list, i, i+1), slices.Delete(b.keys, i, i+1)
+	}
+	b.list, b.keys = append(b.list, e), append(b.keys, key)
+}
+
+func (b *batch) take() []core.Event {
+	out := b.list
+	b.list, b.keys = nil, nil
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -4,7 +4,7 @@ import UserNotifications
 import WebKit
 
 /// 一个铺满的网页视图，打开手机本机的小服务。界面在 frontend/，连接在 internal/phone/。
-final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
     static weak var current: Screen?
     static var pending = "" // 页面建好之前就要打开的会话
     private var web: WKWebView!
@@ -26,30 +26,70 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
         web = WKWebView(frame: .zero, configuration: conf)
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.allowsBackForwardNavigationGestures = true // 从左边缘往右划，退一层
+        web.allowsBackForwardNavigationGestures = false // 返回手势在页面里做，跟手；系统的会和页面的动画叠着播两遍
         web.allowsLinkPreview = false
         web.isOpaque = false
         web.backgroundColor = .clear
         web.scrollView.backgroundColor = .clear
         web.scrollView.isScrollEnabled = false // 滚动的是里面的列表
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.delegate = self
         #if DEBUG
         web.isInspectable = true
         #endif
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
-        view.keyboardLayoutGuide.usesBottomSafeArea = true
         NSLayoutConstraint.activate([
             web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
+        ownKeyboard()
         Hub.shared.onGone = { [weak self] in
             guard let self, let u = URL(string: self.base + "/page/index.html?gone=1") else { return }
             self.web.load(URLRequest(url: u))
         }
         refresh()
+    }
+
+    // ---- 键盘 ----
+
+    /// 键盘起落由页面自己让位（frontend/js/phone.js 的 kkKeyboard），和键盘一起走。
+    /// 网页视图自带的那套会再推一次页面，两边叠着就是抖，所以停掉它。
+    private func ownKeyboard() {
+        let center = NotificationCenter.default
+        for n in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification, UIResponder.keyboardWillHideNotification, UIResponder.keyboardDidHideNotification,
+                  UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification] {
+            center.removeObserver(web as Any, name: n, object: nil)
+        }
+        center.addObserver(self, selector: #selector(keyboard), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        dropAccessory()
+    }
+
+    @objc private func keyboard(_ n: Notification) {
+        guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, presentedViewController == nil else { return }
+        let seconds = n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let bottom = web.convert(web.bounds, to: nil).maxY
+        let covered = max(0, bottom - end.minY)
+        web.evaluateJavaScript("window.kkKeyboard && kkKeyboard(\(Int(covered.rounded())), \(Int(seconds * 1000)))")
+    }
+
+    // 聚焦输入框时系统会把整页往上推，页面已经让过位了，推回去。
+    func scrollViewDidScroll(_ s: UIScrollView) { if s.contentOffset != .zero { s.contentOffset = .zero } }
+
+    /// 去掉键盘上面那条「上一个、下一个、完成」，聊天用不着，还占地方。
+    private func dropAccessory() {
+        guard let target = web.scrollView.subviews.first(where: { NSStringFromClass(type(of: $0)).hasPrefix("WKContent") }), let old = object_getClass(target) else { return }
+        let name = "KK_" + NSStringFromClass(old)
+        var new: AnyClass? = NSClassFromString(name)
+        if new == nil, let made = objc_allocateClassPair(old, name, 0) {
+            let none: @convention(block) (AnyObject) -> AnyObject? = { _ in nil }
+            class_addMethod(made, #selector(getter: UIResponder.inputAccessoryView), imp_implementationWithBlock(none), "@@:")
+            objc_registerClassPair(made)
+            new = made
+        }
+        if let new { object_setClass(target, new) }
     }
 
     /// 本机的小服务在后台会被系统收走，回来先保证它开着。

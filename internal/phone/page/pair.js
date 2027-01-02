@@ -21,3 +21,5 @@ async function pairHere(link) {
   window.kkPaired(out.ok ? '' : out.error)
 }
 if (new URLSearchParams(location.search).get('gone')) say('电脑那边断开了这台手机。想接着用就重新扫码。')
+// iPhone 的键盘盖在页面上面，让出它的高度。
+window.kkKeyboard = h => { document.body.style.paddingBottom = h + 'px'; if (h) document.activeElement?.scrollIntoView?.({ block: 'center' }) }

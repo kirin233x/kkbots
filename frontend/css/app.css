@@ -1200,12 +1200,12 @@ body.mac .preferences nav h2 { height: 55px; margin-left: 0; padding: 11px 0 12p
 .pair-how p { margin: 0 0 8px; }
 
 /* ---- 手机应用 ---- */
-body.phone { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+body.phone { overscroll-behavior: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 body.phone .layout, body.phone .layout.with-panel, body.phone .layout.folded { grid-template-columns: minmax(0, 1fr); background: var(--sheet); overflow: hidden; }
 body.phone .home, body.phone .sheet { grid-column: 1; grid-row: 1; margin: 0; border-radius: 0; box-shadow: none; min-width: 0; min-height: 0; background: var(--sheet); display: flex; flex-direction: column; }
-body.phone .sheet { z-index: 2; transition: transform .42s var(--glide), visibility 0s; box-shadow: -12px 0 40px rgba(20, 28, 60, .1); }
+body.phone .sheet { z-index: 2; transition: transform .36s var(--glide), visibility 0s; will-change: transform; contain: layout paint; border-left: 1px solid var(--line); margin-left: -1px; }
 body.phone .sheet.away { transform: translateX(104%); visibility: hidden; transition: transform .36s var(--glide), visibility 0s .36s; }
-body.phone .home { transition: transform .42s var(--glide); }
+body.phone .home { transition: transform .36s var(--glide); will-change: transform; contain: layout paint; }
 body.phone .home[inert] { transform: translateX(-22%); }
 body.phone .sheet > .chat, body.phone .sheet > * > .chat { flex: 1; min-height: 0; }
 .home-top { display: flex; align-items: center; gap: 4px; padding: 12px 12px 8px 20px; }
@@ -1262,13 +1262,17 @@ body.phone .turn { touch-action: pan-y; }
 .need-faces { display: flex; } .need-faces > * + * { margin-left: -10px; }
 body.phone .panel { inset: 0; width: 100%; border-radius: 0; box-shadow: none; background: var(--sheet); }
 body.phone .panel-in { width: 100%; }
+body.phone .panel { animation: push .34s var(--glide); will-change: transform; }
+body.phone .leaving > .panel { opacity: 1; transform: translateX(104%); transition: transform .3s var(--glide); }
+@keyframes push { from { transform: translateX(100%); } }
+body.phone.still :is(.sheet, .home, .panel) { transition: none !important; }
 body.phone .backdrop { align-items: flex-end; padding: 0; }
 body.phone .modal { width: 100%; max-width: none; max-height: 92%; border-radius: 24px 24px 0 0; transform-origin: 50% 100% !important; animation: sheet-up .44s var(--glide); }
 body.phone .leaving > .backdrop .modal { animation: sheet-down .24s var(--glide) forwards; }
 body.phone .modal.peek, body.phone .modal.changes { height: 96%; max-height: 96%; }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes sheet-down { to { transform: translateY(100%); } }
-.offline-bar { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px; flex: none; border-radius: 0; background: color-mix(in srgb, var(--alert-fill) 12%, var(--sheet)); color: var(--alert); font-size: var(--f2); font-weight: 500; animation: in .3s; }
+.offline-bar { position: absolute; z-index: 9; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 99px; background: var(--pop); box-shadow: var(--high); color: var(--alert); font-size: var(--f2); font-weight: 500; white-space: nowrap; animation: in .3s; }
 .spin { width: 12px; height: 12px; border-radius: 99px; border: 1.5px solid currentColor; border-top-color: transparent; animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .lost { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px; text-align: center; background: var(--sheet); animation: in .4s; }
@@ -1287,3 +1291,12 @@ body.phone .modal.palette { align-self: start; margin: 12px 0 0; width: calc(100
 .back-to { display: inline-flex; align-items: center; gap: 6px; height: 40px; font-size: var(--f4); }
 .tab-page.read { min-height: 220px; }
 body.phone .modal .path { white-space: normal; overflow-wrap: anywhere; }
+body.phone .layout { height: calc(100% - var(--kb, 0px)); }
+body.phone .backdrop { bottom: var(--kb, 0px); }
+body.phone .page { animation: none; }
+body.phone .w { animation: in .3s; }
+body.phone .under { transition: none; }
+body.phone .item.fresh { animation: none; }
+body.phone .home-list, body.phone .messages, body.phone .panel-body { overscroll-behavior: contain; }
+body.phone .modal > header { touch-action: none; position: relative; }
+body.phone .modal > header::before { content: ""; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 9px; background: var(--fill-2); }

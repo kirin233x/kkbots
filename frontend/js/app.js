@@ -1,4 +1,4 @@
-import { html, render, useEffect } from '../vendor/preact-htm.js'
+import { html, render, useEffect, Component } from '../vendor/preact-htm.js'
 import { store, useStore, changed, set, act, select, start, chat, chatName, ordered, load, waiting } from './store.js'
 import { Sidebar } from './sidebar.js'
 import { Chat, Unfold } from './chat.js'
@@ -39,6 +39,12 @@ function Inbox() {
 
 // 窗口不够三栏时，打开面板就把侧栏收起来，消息和验收按钮不被挡住。
 const tight = () => innerWidth > 760 && innerWidth <= 1040
+
+// Still 让看不见的那半边先停着不画：手机上首页和聊天叠在一起，只有一个看得见。
+class Still extends Component {
+  shouldComponentUpdate(next) { return next.live || this.props.live }
+  render() { return this.props.children }
+}
 
 function App() {
   useStore()
@@ -96,12 +102,12 @@ function App() {
   const c = chat(store.chat)
   const panel = store.view === 'chat' && c && store.panel
   return html`<div class=${'layout' + (panel ? ' with-panel' : '') + (store.folded || panel && tight() ? ' folded' : '')} inert=${behind}>
-      ${store.phone ? html`<${Home}/>` : html`<${Sidebar}/>`}
+      ${store.phone ? html`<${Still} live=${store.home || store.peek}><${Home}/></${Still}>` : html`<${Sidebar}/>`}
       <${Presence}>${store.sidebar && html`<div class="scrim" onClick=${() => set({ sidebar: false })}></div>`}</${Presence}>
       <main class=${'sheet' + (store.home ? ' away' : '')} inert=${store.phone && store.home}>
         ${store.phone && html`<${Offline}/>`}
-        ${store.view === 'inbox' ? html`<${Inbox} key="inbox"/>` : c ? html`<${Chat} key="chat" c=${c}/>` : html`<section class="chat" key="none"><header class="top"><${Unfold}/></header><div class="all-clear"><p>还没有成员</p>
-          <button class="primary" onClick=${() => set({ create: {} })}>新建 bot</button></div></section>`}
+        <${Still} live=${!store.phone || !store.home || store.peek}>${store.view === 'inbox' ? html`<${Inbox} key="inbox"/>` : c ? html`<${Chat} key="chat" c=${c}/>` : html`<section class="chat" key="none"><header class="top"><${Unfold}/></header><div class="all-clear"><p>还没有成员</p>
+          <button class="primary" onClick=${() => set({ create: {} })}>新建 bot</button></div></section>`}</${Still}>
       </main>
       <${Presence} ms=${380}>${panel && html`<${Panel} c=${c} kind=${panel}/>`}</${Presence}>
     </div>

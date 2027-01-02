@@ -135,6 +135,18 @@ export async function load(chatId) {
   changed()
 }
 
+// catchUp 是手机上补消息：先补眼前的，再一个个把最近聊过的取好，点开就有，不会先空一下再跳。
+let catching = 0
+async function catchUp() {
+  const me = ++catching
+  await load(store.chat)
+  const recent = [...store.state.chats].sort((a, b) => (b.lastAt || '').localeCompare(a.lastAt || '')).slice(0, 8)
+  for (const c of recent) {
+    if (me !== catching) return
+    if (c.id !== store.chat && c.lastSeq) await load(c.id)
+  }
+}
+
 export async function loadEarlier(chatId) {
   const list = store.messages[chatId]
   if (!list?.length) return
@@ -283,7 +295,8 @@ function sync(data) {
   applyState(data.state)
   store.streams = Object.fromEntries(data.streams.map(s => [s.runId, s]))
   store.ready = true
-  Object.keys(store.messages).forEach(load)
+  if (store.phone) catchUp()
+  else Object.keys(store.messages).forEach(load)
   if (store.chat && !store.messages[store.chat]) load(store.chat)
   if (data.host && /Mac/.test(navigator.platform)) document.body.classList.add('mac')
   changed()

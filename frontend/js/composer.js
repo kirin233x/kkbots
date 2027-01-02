@@ -2,7 +2,7 @@ import { html, useState, useEffect, useRef, useLayoutEffect } from '../vendor/pr
 import { store, act, draft, dropReply, bot, toast } from './store.js'
 import { Icon } from './ui.js'
 import { Avatar, noticeTyping } from './shape.js'
-import { Glide, Presence, animate, ease } from './motion.js'
+import { Glide, Presence, animate, ease, light } from './motion.js'
 import { hue } from './markdown.js'
 import { Tray, addFiles, pendingFiles } from './files.js'
 import { canListen, listen } from './voice.js'
@@ -60,7 +60,7 @@ export function Composer({ c, busy }) {
     el.style.height = 'auto'
     const h = Math.min(el.scrollHeight, 220)
     el.style.height = h + 'px'
-    if (tall.current && tall.current !== h) animate(el, [{ height: tall.current + 'px' }, { height: h + 'px' }], 260)
+    if (!light && tall.current && tall.current !== h) animate(el, [{ height: tall.current + 'px' }, { height: h + 'px' }], 260)
     tall.current = h
   }, [text])
 

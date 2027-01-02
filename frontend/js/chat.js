@@ -354,8 +354,13 @@ function Messages({ c }) {
 
   // 跟着新内容平滑往下，用户自己往上翻就松开。
   const chase = useRef(0)
+  // 手指按着、或者松手后还在滑的时候，程序一点都不碰滚动位置，不然会和手指来回拽。
+  const held = useRef(false)
+  const rest = useRef(0)
+  const hold = () => { held.current = true; clearTimeout(rest.current); cancelAnimationFrame(chase.current); chase.current = 0 }
+  const release = () => { clearTimeout(rest.current); rest.current = setTimeout(() => { held.current = false; follow() }, 140) }
   const follow = () => {
-    if (chase.current || !stick.current) return
+    if (chase.current || !stick.current || held.current) return
     const step = () => {
       const el = box.current
       chase.current = 0
@@ -387,8 +392,16 @@ function Messages({ c }) {
   const loaded = !!list
   useLayoutEffect(() => { box.current.scrollTop = box.current.scrollHeight }, [loaded])
   const width = useRef(0)
+  const height = useRef(0)
   const resize = () => {
     const el = box.current
+    // 键盘起落、输入框变高：贴着底走，不追。
+    if (store.phone && width.current === el.clientWidth && height.current !== el.clientHeight) {
+      height.current = el.clientHeight
+      if (stick.current && !held.current) el.scrollTop = el.scrollHeight
+      return
+    }
+    height.current = el.clientHeight
     if (width.current === el.clientWidth) return follow()
     // 换行造成的高度变化要在绘制前校正，不走新消息的追赶动画。
     width.current = el.clientWidth
@@ -409,7 +422,7 @@ function Messages({ c }) {
     const leave = () => { stick.current = false }
     window.addEventListener('kkbots:sent', sent)
     window.addEventListener('kkbots:jump', leave)
-    return () => { ro.disconnect(); cancelAnimationFrame(chase.current); window.removeEventListener('kkbots:sent', sent); window.removeEventListener('kkbots:jump', leave) }
+    return () => { ro.disconnect(); cancelAnimationFrame(chase.current); clearTimeout(rest.current); window.removeEventListener('kkbots:sent', sent); window.removeEventListener('kkbots:jump', leave) }
   }, [])
   useLayoutEffect(() => {
     // 加载更早的消息后保持原来看到的位置。
@@ -417,9 +430,11 @@ function Messages({ c }) {
     box.current.scrollTop = box.current.scrollHeight - before.current.from
     before.current = null
   })
+  const fingers = useRef(false)
   const scroll = () => {
     const el = box.current
     if (!el) return // 刚切走，最后一次滚动事件才到
+    if (held.current && !fingers.current) release() // 惯性还没停
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight
     if (gap < 40) stick.current = true
     else if (el.scrollTop < top.current - 1) stick.current = false
@@ -475,7 +490,8 @@ function Messages({ c }) {
     <div class="messages" ref=${box} onMouseDown=${e => {
       // WebKit 在空白处双击会把相邻段落到容器底部一起选中。
       if (e.detail >= 2 && !e.target.closest('.md, .card, input, textarea, button, a')) e.preventDefault()
-    }} onScroll=${scroll} onWheel=${e => { if (e.deltaY < 0) stick.current = false }}>
+    }} onScroll=${scroll} onWheel=${e => { if (e.deltaY < 0) stick.current = false }}
+      onTouchStart=${() => { fingers.current = true; hold() }} onTouchEnd=${e => { if (!e.touches.length) { fingers.current = false; release() } }} onTouchCancel=${() => { fingers.current = false; release() }}>
       <div class="column" ref=${column} role="log" aria-label="消息">
         ${store.more[c.id] && html`<button class="earlier" onClick=${earlier}>更早的消息</button>`}
         ${rows.map(r => r.sheet ? html`<${Dispatch} key=${r.key} items=${r.sheet.items} head=${r.head} isNew=${r.isNew} chatId=${c.id}/>` : r)}

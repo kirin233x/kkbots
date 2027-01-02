@@ -137,9 +137,16 @@ final class Walk: XCTestCase {
         wait(note, "锁屏上的通知", 60)
         shot("7-push")
         // 第一下可能只是点亮屏幕，或者展开叠在一起的几条。
-        for _ in 0 ..< 5 where app.state != .runningForeground {
-            if note.exists { note.tap() }
-            _ = app.wait(for: .runningForeground, timeout: 5)
+        for i in 0 ..< 6 where app.state != .runningForeground {
+            guard note.exists else { break }
+            switch i % 3 {
+            case 0: note.tap()
+            case 1: note.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.08)
+            default: // 点不开就往右划，露出「打开」
+                note.swipeRight(velocity: .fast)
+                for name in ["Open", "打开"] where board.buttons[name].waitForExistence(timeout: 2) { board.buttons[name].tap() }
+            }
+            _ = app.wait(for: .runningForeground, timeout: 6)
         }
         wait(web.textViews.firstMatch, "点通知到那个会话", 40)
         sleep(2)
