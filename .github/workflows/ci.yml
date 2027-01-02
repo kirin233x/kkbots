@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, "claude/**"]
   pull_request:
+  workflow_dispatch: # 苹果机器不够、没排上时，在 Actions 页面手动重跑
 permissions:
   contents: read
 concurrency:
