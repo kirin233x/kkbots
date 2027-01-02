@@ -98,7 +98,11 @@ async function walk(p, { bind, again, back }) {
   await shot('needs')
   await hit('.need-you')
   await hit('button:has-text("允许这一次")')
-  await until('电脑上继续干', async () => !(await api('state')).state.cards.length)
+  // 授权卡消失只说明已经点头。等演示操作结束后再断网，避免重启恢复时又在等待上次的授权。
+  await until('电脑上继续干完', async () => {
+    const { state } = await api('state')
+    return !state.cards.length && !state.runs.length
+  })
   ok('首页点头，电脑上继续')
   await back()
   await p.waitForSelector('.home:not([inert])')
@@ -152,7 +156,7 @@ const phones = {
       again: async () => {
         ok('通知送到手机', /通知 decide/.test(dev.out) && /通知 done/.test(dev.out))
         await p.tap('.talk:has(b:text-is("开发"))')
-        await rest(400) // 刚刷新就立刻填字，人做不到
+        await p.waitForSelector('.phone-title .title span:text-is("开发")')
         await p.fill('.composer textarea', '你好')
         await p.tap('.go')
         await p.waitForSelector('.turn.theirs')
