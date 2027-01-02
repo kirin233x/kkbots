@@ -158,8 +158,8 @@ jobs:
           name: android-shots
           path: shots
   ios:
-    runs-on: macos-latest
-    timeout-minutes: 50
+    runs-on: macos-26-intel # ARM 的机器常排不上，模拟器在 Intel 上也能跑
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
