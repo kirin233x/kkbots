@@ -78,7 +78,8 @@ func (u *UI) openWork(id string) (any, error) {
 }
 
 // 连接只许去外网，不许回应用自己；样式、脚本、图片可以用同一个项目里的。
-const cage = "default-src 'self' wails: http://wails.localhost https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: data: blob:; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src https:"
+// WebKit 在沙箱里不认 'self'，所以把几种地址明写出来，只到 /view/ 为止。
+const cage = "default-src 'self' wails: http://wails.localhost http://127.0.0.1:*/view/ https: data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src https: data: blob:; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src https:"
 
 func (u *UI) view(w http.ResponseWriter, r *http.Request) {
 	key, rel, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/view/"), "/")

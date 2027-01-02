@@ -57,6 +57,7 @@ async function walk(p, { bind, again, back }) {
   const page = p.frameLocator('.page-view')
   await page.locator('#probe:has-text("应用")').waitFor()
   ok('网页成果能看，脚本连不到应用', (await page.locator('#probe').innerText()) === '连不上应用')
+  ok('成果的样式表也在', (await page.locator('.bars i').first().evaluate(e => getComputedStyle(e).backgroundColor)) === 'rgb(68, 102, 238)')
   ok('成果里的脚本碰不到手机系统', await page.locator('body').evaluate(() => !window.kkNative && !window.webkit?.messageHandlers?.kk))
   await shot('work')
   await back()

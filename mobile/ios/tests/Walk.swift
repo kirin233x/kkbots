@@ -56,6 +56,7 @@ final class Walk: XCTestCase {
         page.tap()
         wait(web.staticTexts["四季度新增用户"], "网页成果")
         XCTAssertFalse(web.staticTexts["连上了"].exists, "成果页面不该连得到应用")
+        XCTAssertEqual(web.staticTexts["1280"].frame.midY, web.staticTexts["2210"].frame.midY, accuracy: 2, "样式表没生效，柱子没排成一行")
         sleep(1)
         shot("4-work")
         web.buttons["关闭"].firstMatch.tap()
