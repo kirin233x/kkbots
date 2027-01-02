@@ -171,7 +171,8 @@ const phones = {
         screen('notice')
         await tap(/推送/)
         await p.waitForSelector('.k-permission')
-        ok('点通知直接到那张卡片')
+        await rest(1500)
+        ok('点通知直接到那张卡片', await p.locator('.k-permission button:has-text("拒绝")').evaluate(e => { const r = e.getBoundingClientRect(); return r.top > 0 && r.bottom < document.querySelector('.composer').getBoundingClientRect().top }))
         screen('from-notice')
         await p.click('.k-permission button:has-text("拒绝")')
       },

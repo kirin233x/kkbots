@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <color name="sheet">#181B22</color>
+    <color name="accent">#9DB0FF</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/sheet</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:dialogCornerRadius" tools:targetApi="28">24dp</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>

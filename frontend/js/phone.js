@@ -56,7 +56,16 @@ export function openChat(id) {
   select(id)
   set({ home: false, modal: null, panel: null })
 }
-window.kkOpen = openChat
+window.kkOpen = async id => {
+  openChat(id)
+  // 有事等他时，把那张卡片整个露出来。
+  const card = waiting().filter(k => k.chatId === id).pop()
+  for (let i = 0; card && i < 40; i++) {
+    await new Promise(r => setTimeout(r, 100))
+    const el = i > 5 && document.getElementById(card.id)
+    if (el) return el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+}
 
 // 在一条消息上往左划，就是回复它。
 export function swipeReply() {
