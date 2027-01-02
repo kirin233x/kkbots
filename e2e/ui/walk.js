@@ -581,8 +581,16 @@ const tests = {
     ok('别的窗口排成行', seen.includes('本周') && seen.includes('43%'))
     ok('套餐和账号看得到', seen.includes('max') && seen.includes('me@example.com'))
     ok('每个 bot 用了多少，条子按用得最多的那个比长短', (await p.locator('.spent').innerText()).includes('开发') && (await p.locator('.spent .share i').count()) === 1)
-    await p.click('.preferences .refresh')
-    ok('重新查时原来的数留着，只是变淡', (await p.locator('.quota.busy').first().innerText()).includes('86%') && (await p.locator('.refresh.spin').count()) === 1)
+    // 先让这次刷新停在请求中，读完加载态再放行。否则机器忙时可能错过这几百毫秒。
+    let resume
+    const pending = new Promise(resolve => { resume = resolve })
+    await p.route('**/api/quota', async route => { await pending; await route.continue() }, { times: 1 })
+    try {
+      await Promise.all([p.waitForRequest('**/api/quota'), p.click('.preferences .refresh')])
+      ok('重新查时原来的数留着，只是变淡', (await p.locator('.quota.busy').first().innerText()).includes('86%') && (await p.locator('.refresh.spin').count()) === 1)
+    } finally {
+      resume()
+    }
     await p.waitForFunction(() => !document.querySelector('.refresh.spin'))
     ok('查完还是那个数', (await p.locator('.quota-hero > b').first().innerText()) === '86%')
     await first.locator('.add-login').click()
@@ -981,13 +989,13 @@ const tests = {
     await p.waitForSelector('.turn.theirs')
     await p.click('.work-summary.run')
     await p.waitForSelector('.work-member:has-text("正在执行命令")')
-    await p.click('.work-panel .tool')
     ok('先开口，再动手', (await p.locator('.turn.theirs .md').first().innerText()).includes('我先翻一下'))
     await send('@开发 到哪了？')
     await p.waitForSelector('.turn.theirs:has-text("现在在跑测试")')
     ok('忙着也马上回，手上的活没停', (await p.locator('.work-summary.run:has-text("1 人执行中")').count()) === 1)
     await send('@开发 顺便用中文写')
     await p.waitForSelector('.turn.theirs:has-text("这条我加进去")')
+    await p.click('.work-panel .tool')
     await idle()
     const rows = await p.locator('.column > .turn').evaluateAll(l => l.filter(e => !e.querySelector('.card')).map(e => (e.classList.contains('mine') ? '我：' : '它：') + e.querySelector('.md').innerText.slice(0, 8)))
     ok('一来一回，顺序不乱', rows.join('|') === '我：@开发 来个慢活|它：好，我先翻一下校|我：@开发 到哪了？|它：代码翻完了，现在|我：@开发 顺便用中|它：行，这条我加进去|它：「@开发 顺便用|它：这件慢活做完了。', rows.join('|'))
@@ -1007,7 +1015,7 @@ const tests = {
     await p.waitForSelector('.work-member.watch:has-text("主管")')
     ok('主管只计跟进，群聊不再插入活动占位', await p.locator('.work-member').count() === 2 && !await p.locator('.busy-row').count())
     await p.click('.work-panel .tool')
-    await p.waitForSelector('text=跟进到了', { timeout: 30000 })
+    await p.waitForSelector('text=跟进到了', { timeout: 30000 * slow })
     await idle()
     ok('主管跟进，没有重复派活', (await p.locator('.job').count()) === 0 && (await p.locator('text=跟进到了').count()) === 1)
   },
@@ -1194,8 +1202,10 @@ let failed = 0
 
 async function run(name) {
   const dir = path.join(root, name)
+  // 慢机器上要给连续两次中途追问留出时间，别让演示任务在第二次发送前就结束。
+  const delay = ['ux', 'talk', 'workPanel'].includes(name) ? 3 : name === 'follow' ? 2 : 1
   const server = spawn(bin, ['serve', '--port', '0'], {
-    env: { ...process.env, KKBOTS_DEMO: ['ux', 'talk', 'workPanel'].includes(name) ? '3' : '1', KKBOTS_DATA: path.join(dir, 'data'), KKBOTS_WORKDIR: path.join(dir, 'work'), KKBOTS_WEB_TOKEN: 'ui-token' },
+    env: { ...process.env, KKBOTS_DEMO: String(delay), KKBOTS_DATA: path.join(dir, 'data'), KKBOTS_WORKDIR: path.join(dir, 'work'), KKBOTS_WEB_TOKEN: 'ui-token' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
   const log = []
@@ -1254,7 +1264,11 @@ async function run(name) {
 ;(async () => {
   execFileSync('go', ['build', '-o', bin, '.'], { cwd: path.join(__dirname, '../..'), stdio: 'inherit' })
   const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(tests)
-  await Promise.all(names.map(run))
+  // 每一组都会启动独立的浏览器和服务，限制并发避免 CI 上交互来不及响应。
+  const workers = Math.min(names.length, os.availableParallelism(), 6)
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (names.length) await run(names.shift())
+  }))
   if (failed) {
     console.log(`${failed} 处不对，截图在 ${root}`)
     process.exit(1)
