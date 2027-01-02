@@ -82,7 +82,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     // 点通知进来，直接到那个会话。
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
         let id = r.notification.request.content.userInfo["chat"] as? String ?? ""
-        await MainActor.run { Screen.current?.open(chat: id) }
+        await MainActor.run {
+            // 点通知冷启动时页面可能还没建好，先记着。
+            if let s = Screen.current { s.open(chat: id) } else { Screen.pending = id }
+        }
     }
 }
 

@@ -77,8 +77,8 @@ final class Walk: XCTestCase {
         app.launch()
         wait(group, "重开后直接到首页", 40)
         shot("6-again")
-        // 苹果推来的通知：锁着屏也看得到，点了直接到那个会话。
-        XCUIDevice.shared.press(.home)
+        // 苹果推来的通知：应用已经被关掉，锁着屏也看得到，点了直接到那个会话。
+        app.terminate()
         guard let dir = env["KKBOTS_SHOTS"] else { return }
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let note = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '想要推送代码'")).firstMatch
@@ -89,7 +89,11 @@ final class Walk: XCTestCase {
         if !note.exists { XCUIDevice.shared.press(.home) } // 屏幕黑了就点亮
         wait(note, "锁屏上的通知", 60)
         shot("7-push")
-        note.tap()
+        // 第一下可能只是点亮屏幕，或者展开叠在一起的几条。
+        for _ in 0 ..< 5 where app.state != .runningForeground {
+            if note.exists { note.tap() }
+            _ = app.wait(for: .runningForeground, timeout: 5)
+        }
         wait(web.textViews.firstMatch, "点通知到那个会话", 40)
         sleep(2)
         shot("8-from-push")

@@ -6,6 +6,7 @@ import WebKit
 /// 一个铺满的网页视图，打开手机本机的小服务。界面在 frontend/，连接在 internal/phone/。
 final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     static weak var current: Screen?
+    static var pending = "" // 页面建好之前就要打开的会话
     private var web: WKWebView!
     private var base = ""
     private var chat = "" // 点通知进来要打开的会话，页面好了再开
@@ -13,6 +14,8 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
     override func viewDidLoad() {
         super.viewDidLoad()
         Screen.current = self
+        chat = Screen.pending
+        Screen.pending = ""
         view.backgroundColor = UIColor(named: "Sheet")
         let conf = WKWebViewConfiguration()
         conf.userContentController.add(Weak(self), name: "kk")
