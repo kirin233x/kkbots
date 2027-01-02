@@ -34,6 +34,7 @@ const until = async (what, f, ms = 15000) => { for (const end = Date.now() + ms 
 // 在一个已经打开绑定页的手机页面上走一遍。
 async function walk(p, { bind, again, back }) {
   let n = 0
+  const hit = sel => kind === 'android' ? p.click(sel) : p.tap(sel) // 连到安卓的网页视图时没有触摸
   const shot = async name => { await rest(600); await p.screenshot({ path: path.join(shots, `${kind}-${++n}-${name}.png`) }).catch(() => {}) }
   p.setDefaultTimeout(12000 * slow)
   p.on('pageerror', e => ok('页面报错：' + e.message, false))
@@ -46,13 +47,13 @@ async function walk(p, { bind, again, back }) {
   const list = (await api('phones')).phones
   ok('电脑上列出来', list.length === 1 && list[0].online)
   await shot('home')
-  const send = async text => { await p.fill('.composer textarea', text); await p.tap('.go:not([disabled])') }
-  await p.tap('.talk:has-text("工作群")')
+  const send = async text => { await p.fill('.composer textarea', text); await hit('.go:not([disabled])') }
+  await hit('.talk:has-text("工作群")')
   await send('@开发 做个报告')
   await p.waitForSelector('.landed button:has-text("index.html")')
   await shot('chat')
   ok('没有横着溢出', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.sheet')).transform === 'none'))
-  await p.tap('.landed button:has-text("index.html")')
+  await hit('.landed button:has-text("index.html")')
   const page = p.frameLocator('.page-view')
   await page.locator('#probe:has-text("应用")').waitFor()
   ok('网页成果能看，脚本连不到应用', (await page.locator('#probe').innerText()) === '连不上应用')
@@ -73,8 +74,8 @@ async function walk(p, { bind, again, back }) {
   await p.waitForSelector('.home:not([inert])')
   await p.waitForSelector('.need-you')
   await shot('needs')
-  await p.tap('.need-you')
-  await p.tap('button:has-text("允许这一次")')
+  await hit('.need-you')
+  await hit('button:has-text("允许这一次")')
   await until('电脑上继续干', async () => !(await api('state')).state.cards.length)
   ok('首页点头，电脑上继续')
   await back()
@@ -90,7 +91,7 @@ async function walk(p, { bind, again, back }) {
   await p.waitForSelector('.lost')
   await shot('lost')
   kids[0] = (await pc())[1]
-  await p.tap('.lost .primary')
+  await hit('.lost .primary')
   await p.waitForSelector('.home')
   ok('电脑回来接着用，不用重新绑')
   if (again) p = await again(p) || p
@@ -172,7 +173,7 @@ const phones = {
         await p.waitForSelector('.k-permission')
         ok('点通知直接到那张卡片')
         screen('from-notice')
-        await p.tap('.k-permission button:has-text("拒绝")')
+        await p.click('.k-permission button:has-text("拒绝")')
       },
     })
     await d.close()
