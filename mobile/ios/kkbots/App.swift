@@ -83,8 +83,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
         let id = r.notification.request.content.userInfo["chat"] as? String ?? ""
         await MainActor.run {
-            // 点通知冷启动时页面可能还没建好，先记着。
-            if let s = Screen.current { s.open(chat: id) } else { Screen.pending = id }
+            Root.shared.open(chat: id, card: true)
         }
     }
 }
@@ -96,18 +95,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options o: UIScene.ConnectionOptions) {
         guard let s = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: s)
-        let screen = Screen()
-        w.rootViewController = screen
+        w.tintColor = .kkAccentText
+        w.rootViewController = Root.shared
         w.makeKeyAndVisible()
         window = w
-        if let u = o.urlContexts.first?.url { screen.ask(link: u.absoluteString) }
+        w.overrideUserInterfaceStyle = UIUserInterfaceStyle(rawValue: UserDefaults.standard.integer(forKey: "look")) ?? .unspecified
+        if let u = o.urlContexts.first?.url { Root.shared.ask(link: u.absoluteString) }
     }
 
     func scene(_: UIScene, openURLContexts c: Set<UIOpenURLContext>) {
-        if let u = c.first?.url { Screen.current?.ask(link: u.absoluteString) }
+        if let u = c.first?.url { Root.shared.ask(link: u.absoluteString) }
     }
 
-    func sceneWillEnterForeground(_: UIScene) { Screen.current?.refresh() }
+    // 第一次打开时 Root 自己会连，这里只管从后台回来。
+    func sceneWillEnterForeground(_: UIScene) { Root.shared.refresh() }
 
     // 刚切到后台时多撑一会儿，正好做完的那件还能通知到。
     func sceneDidEnterBackground(_: UIScene) {

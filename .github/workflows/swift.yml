@@ -1,0 +1,16 @@
+name: swift
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ['mobile/ios/**', 'scripts/check-ios.sh', '.github/workflows/swift.yml']
+  workflow_dispatch:
+concurrency:
+  group: swift-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  types:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-ios.sh
