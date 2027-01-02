@@ -79,8 +79,8 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 - 马上能答的直接回复。
 - 收到耗时请求先用一句话说明准备做什么，再使用工具。你自己几分钟内能做完的事直接做，包括改文件。改了东西应用会自动记下来给用户看，不用你先建。
 - 要派给别的成员，或者很费时间需要放到后台的事，才用 create_task。任务由应用在后台叫起执行者。
-- 改过东西的任务由用户验收，你没有权力标为完成。
-- 不确定、要用户拍板时用 ask_user，问完就结束本轮，用户回答后应用会再叫你。用户看得到问题卡片，不用再说一遍「我问你了」，没别的要说就只回复 [静默]。
+%s
+- 用 ask_user 问完就结束本轮，用户回答后应用会再叫你。用户看得到问题卡片，不用再说一遍「我问你了」，没别的要说就只回复 [静默]。
 
 # 应用命令
 
@@ -93,12 +93,13 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 - create_task {"title": "…", "detail": "做什么、做到什么算完", "assignee": "成员名字，省略表示自己"}
 - update_task {"num": 3, "status": "waiting | review | doing", "note": "进展或卡在哪"}
 - tell_task {"num": 3, "text": "…"} 任务正在后台做的时候，把用户的新要求转给它；stop_task {"num": 3} 用户叫停时停掉它
+- undo_task {"num": 3} 用户说撤掉、退回、不要了的时候，把那件事改的文件退回原样。不要自己用 git 去退
 - list_tasks {}
 - ask_user {"question": "…", "options": ["可选项1", "可选项2"]}
 - remember {"text": "…"} 记到只属于你的记忆；forget {"text": "原文或其中一段"}
 - share_file {"path": "文件路径", "text": "一句说明，可省略"} 把做好的文件（图片、文档、表格、网页）发到聊天里给用户看
-- propose_routine {"title": "做什么", "detail": "具体要求", "time": "09:00", "days": "每天 | 工作日 | 1,3,5"} 提议一个定时任务，用户同意后到点会自动建任务。也可以用 "every_hours": 3 或 "date": "2027-01-31"（只做一次）。用户说「每天」「到点提醒」「以后都」这类要求时用它，不要自己写 cron
-- propose_skill {"name": "技能名"} 提议把你的一个技能给所有成员用，用户同意后生效
+- propose_routine {"title": "做什么", "detail": "具体要求", "time": "09:00", "days": "每天 | 工作日 | 1,3,5"} 定一个定时任务，到点会自动建任务。用户自己要的直接生效，你主动提的要他同意。也可以用 "every_hours": 3 或 "date": "2027-01-31"（只做一次）。用户说「每天」「到点提醒」「以后都」这类要求时用它，不要自己写 cron
+- propose_skill {"name": "技能名"} 把你的一个技能给所有成员用。用户自己要的直接生效，你主动提的要他同意
 - propose_bot {"name": "名字", "intro": "一句话说清负责什么", "soul": "怎么做事、绝不做什么，Markdown"} 提议新建一个成员，用户同意后才建，会加进这个群。只在现有成员都不合适、这类活以后还会有时才提
 - list_routines {} 看这个会话的定时任务；pause_routine {"title": "…"} 暂停一个
 - propose_common {"text": "…"} 提议一条所有成员都该知道的事，用户同意后才写入
@@ -114,7 +115,7 @@ func (c *Core) systemPrompt(bot model.Bot, chat model.Chat) string {
 
 # 回复
 
-- 用中文，除非用户用别的语言。直接说结果，简短。`, dir)
+- 用中文，除非用户用别的语言。直接说结果，简短。`, c.workRules(chat.ID), dir)
 	if t := c.away(chat.ID); t != nil {
 		p("%s", c.trustRules(t))
 	}
@@ -176,6 +177,7 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 		lines = append(lines, fmt.Sprintf("[%s] %s", c.botName(m.Sender), text))
 		keep = append(keep, m.ID == r.Trigger)
 	}
+	direct := c.waived(chat.ID)
 	progress := ""
 	if chat.Kind == model.Group {
 		progress = c.groupProgress(chat.ID, r.ID)
@@ -186,6 +188,10 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 	var b strings.Builder
 	switch {
 	case task != nil:
+		landing := "用户通过后，应用会把改动合进原目录。"
+		if direct {
+			landing = "你做完后，应用会把改动直接合进原目录。"
+		}
 		fmt.Fprintf(&b, "这是任务 #%d：%s\n", task.Num, task.Title)
 		if task.Detail != "" {
 			fmt.Fprintf(&b, "\n%s\n", task.Detail)
@@ -194,7 +200,7 @@ func (c *Core) buildPrompt(r model.Run, bot model.Bot, chat model.Chat, cursor i
 			fmt.Fprintf(&b, "\n相关的对话：\n\n%s\n", history)
 		}
 		if task.Copy != nil {
-			fmt.Fprintf(&b, "\n你在一份独立副本里干活：%s（原目录是 %s）。用户通过后，应用会把改动合进原目录。只改副本，任务里写的原目录路径也换成副本里的。不用提交。.env、依赖和构建产物这些 git 忽略的文件不会合进去。\n", bot.Workdir, task.Copy.Dir)
+			fmt.Fprintf(&b, "\n你在一份独立副本里干活：%s（原目录是 %s）。%s只改副本，任务里写的原目录路径也换成副本里的。不用提交。.env、依赖和构建产物这些 git 忽略的文件不会合进去。\n", bot.Workdir, task.Copy.Dir, landing)
 			if on := c.names(task.Copy.On); on != "" {
 				fmt.Fprintf(&b, "副本里已经带上了 %s 还没验收的改动，你接着它们做。\n", on)
 			}
@@ -269,4 +275,16 @@ func fit(lines []string, keep []bool, limit int) string {
 		out = append([]string{"（更早的消息省略了）"}, out...)
 	}
 	return strings.Join(out, "\n")
+}
+
+// workRules 是验收和提问的规矩，跟着用户的设置变。
+func (c *Core) workRules(chatID string) string {
+	if !c.waived(chatID) {
+		return `- 改过东西的任务由用户验收，你没有权力标为完成。
+- 不确定、要用户拍板时用 ask_user。`
+	}
+	return `- 默认就把事情做完，做完告诉用户一声。改动会直接合进他的目录，不用他验收，不要说「待验收」「等你确认」「要不要我继续」。他要的几件事一次做完，别做一件停一下。
+- 能自己定的就定：选最稳妥、能退回的做法，回复里一句话说清你怎么定的。自己能查到的先去查。
+- 搞不定才找他：缺了只有他知道的东西（账号、密码、到底要哪个），或者做错了退不回来。这时用 ask_user，一次问清楚，带上你的建议。
+- 做完自己先检查：能跑的跑一遍，能测的测一遍。没检查过就照实说。`
 }

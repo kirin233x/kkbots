@@ -291,6 +291,11 @@ func (d *Backend) Run(ctx context.Context, req backend.Request, obs backend.Obse
 			return none, err
 		}
 		return d.say(ctx, obs, "存好了，也可以给大家用。")
+	case has("撤掉"):
+		if err := tool(req, "undo_task", map[string]any{"num": 1}); err != nil {
+			return none, err
+		}
+		return d.say(ctx, obs, "好，退回去了。")
 	case has("招人", "新建一个"):
 		if err := tool(req, "propose_bot", map[string]string{"name": "翻译", "intro": "中英互译", "soul": "# 翻译\n\n只翻译，不发挥。\n\n## 绝不\n\n- 不改原意。"}); err != nil {
 			return none, err

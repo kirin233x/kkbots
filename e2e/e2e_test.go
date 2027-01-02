@@ -238,7 +238,7 @@ func setup(t *testing.T) (*app, *fakellm.Server, string) {
 	if p := os.Getenv(strings.ToUpper(which)); p != "" {
 		paths[which] = p
 	}
-	a.must("saveSettings", map[string]any{"settings": map[string]any{"chainLimit": 8, "concurrency": 3, "timeoutMinutes": 30, "permissionMode": "all", "paths": paths, "userName": "我"}}, nil)
+	a.must("saveSettings", map[string]any{"settings": map[string]any{"chainLimit": 8, "concurrency": 3, "timeoutMinutes": 30, "permissionMode": "all", "careful": true, "paths": paths, "userName": "我"}}, nil)
 	var catalog struct {
 		Models []struct {
 			ID      string

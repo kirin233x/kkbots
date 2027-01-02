@@ -313,6 +313,11 @@ func parseDays(s string) ([]int, error) {
 	return out, nil
 }
 
+// wanted 说这一轮是用户直接叫的，又没要求每件都点头：他要的事直接办。需要持有锁。
+func (c *Core) wanted(r *model.Run) bool {
+	return !c.settings.Careful && r.Trigger != "" && r.Trigger == r.RootID
+}
+
 // proposeRoutine 让 bot 提议一个定时任务，用户点头才生效。
 func (c *Core) proposeRoutine(b *batch, run *model.Run, chat *model.Chat, bot *model.Bot, in toolArgs) (string, error) {
 	days, err := parseDays(in.Days)
@@ -331,6 +336,15 @@ func (c *Core) proposeRoutine(b *batch, run *model.Run, chat *model.Chat, bot *m
 	m := c.message(chat.ID, bot.ID, model.Schedule, "")
 	m.RunID, m.RootID = run.ID, run.RootID
 	m.Card = &model.Card{Title: r.Title, Detail: whenText(r) + "，交给" + c.botName(r.BotID), Routine: r}
+	if c.wanted(run) { // 用户自己要的，不用再点一次
+		r.ID, r.Created, r.On = newID("s"), time.Now(), true
+		r.Next = nextTime(r, c.now())
+		c.routines[r.ID] = r
+		b.put("routine", r.ID, r)
+		m.Card.Status, m.Card.Title = model.CardYes, r.Title+"，"+m.Card.Detail
+		b.add = append(b.add, m)
+		return "定好了，" + m.Card.Detail + "。现在不用做这件事", nil
+	}
 	c.addCard(b, m, "decide")
 	return "已提议，用户同意后才会生效。现在不用做这件事", nil
 }

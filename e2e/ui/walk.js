@@ -673,6 +673,29 @@ const tests = {
     await idle()
     ok('以后直接合进来，留一行能退回', (await p.locator('.card.pending').count()) === 0 && (await p.locator('.landed').last().innerText()).includes('退回'))
   },
+  // 默认：做完说一声，不弹卡片；定时直接定好；一句话退回；出错先自己试
+  async easy({ p, send, idle, ok, work }) {
+    await send('@开发 改一下说明')
+    await p.waitForSelector('.landed')
+    await idle()
+    ok('做完留一行，不弹卡片', (await p.locator('.card.pending').count()) === 0 && (await p.locator('.row.inbox').count()) === 0 && fs.existsSync(path.join(work, 'demo-开发.md')))
+    await send('@助理 每天早上整理一下')
+    await p.waitForSelector('.card.resolved:has-text("定好了")')
+    ok('自己要的定时直接定好', (await p.locator('.card.pending').count()) === 0)
+    await idle()
+    await send('@开发 撤掉刚才的')
+    await p.waitForSelector('.landed:has-text("已退回")')
+    ok('说一句就退回', !fs.existsSync(path.join(work, 'demo-开发.md')))
+    await idle()
+    await send('@开发 出错一下')
+    await p.waitForSelector('.notice:has-text("再试一次")')
+    ok('出错先自己试，不马上弹', (await p.locator('.card.pending').count()) === 0)
+    await p.click('.go.stop')
+    await p.keyboard.press('Control+,')
+    await p.click('.preferences nav button:has-text("任务与权限")')
+    ok('设置里说清现在怎么做', (await p.locator('.preferences-page').innerText()).includes('搞不定才找你'))
+    await p.keyboard.press('Escape')
+  },
   // 附件：选文件、粘贴、拖进来、去掉、发出去、看大图、bot 发回来
   async files({ p, send, idle, ok }) {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
@@ -977,6 +1000,11 @@ async function run(name) {
       await p.waitForTimeout(700)
     }
     await p.goto(url)
+    // 多数走查看的是验收和卡片，用「每件都等我点头」；放手和默认各有一组。
+    if (name !== 'easy') await p.evaluate(async () => {
+      const api = (m, b) => fetch('/api/' + m, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) }).then(r => r.json())
+      await api('saveSettings', { settings: { ...(await api('state')).data.state.settings, careful: true } })
+    })
     await p.waitForSelector('.composer textarea')
     await p.waitForTimeout(500)
     await tests[name]({ p, send, idle, ok, work: path.join(dir, 'work') })

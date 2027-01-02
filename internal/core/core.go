@@ -172,7 +172,7 @@ func Open(opt Options) (*Core, error) {
 		runs: map[string]*model.Run{}, roots: map[string]*model.Root{}, cards: map[string]*PendingCard{},
 		sessions: map[string]*session{}, active: map[string]*active{}, pending: map[string]chan decision{}, merging: map[string]bool{}, files: map[string]*savedFile{}, routines: map[string]*model.Routine{}, upkeeps: map[string]*upkeep{}, looks: map[string]*look{}, trusts: map[string]*trust{}, accounts: map[string]*model.Account{}, usages: map[string]*usage{}, quotas: map[string]backend.Quota{}, logins: map[string]*login{}, folders: map[string]*model.Folder{}, tidying: map[string]context.CancelFunc{},
 		subs: map[chan Event]bool{}, stop: make(chan struct{}),
-		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: defaultMode(opt.BaseEnv), Notify: true, UserName: "我", Theme: "system"},
+		settings: model.Settings{ChainLimit: 8, Concurrency: 3, TimeoutMinutes: 30, PermissionMode: "all", Version: settingsVersion, Notify: true, UserName: "我", Theme: "system"},
 	}
 	err = errors.Join(
 		store.Load(st, "bot", func(v model.Bot) { c.bots[v.ID] = &v }),
@@ -190,7 +190,7 @@ func Open(opt Options) (*Core, error) {
 		store.Load(st, "upkeep", func(v upkeep) { c.upkeeps[v.BotID] = &v }),
 		store.Load(st, "folder", func(v model.Folder) { c.folders[v.ID] = &v }),
 		store.Load(st, "file", func(v savedFile) { c.files[v.ID] = &v }),
-		store.Load(st, "settings", func(v savedSettings) { c.settings = v.current() }),
+		store.Load(st, "settings", func(v savedSettings) { c.settings = migrate(v.current()) }),
 	)
 	if err != nil {
 		st.Close()
@@ -209,14 +209,15 @@ func Open(opt Options) (*Core, error) {
 	return c, nil
 }
 
-// 走网关时自带的自动审查拿不到结论，默认全部放行。
-func defaultMode(env []string) string {
-	for _, e := range env {
-		if v, ok := strings.CutPrefix(e, "ANTHROPIC_BASE_URL="); ok && v != "" {
-			return "all"
-		}
+// settingsVersion 1：默认改成直接做完、搞不定才找用户。以前存下的「自动判断」是老的默认值，一起换掉。
+const settingsVersion = 1
+
+func migrate(s model.Settings) model.Settings {
+	if s.Version < 1 {
+		s.PermissionMode, s.Careful = "all", false
 	}
-	return "auto"
+	s.Version = settingsVersion
+	return s
 }
 
 // Start 处理上次没做完的事，开始调度。

@@ -181,6 +181,14 @@ func (c *Core) proposeSkill(b *batch, run *model.Run, chat *model.Chat, bot *mod
 			m := c.message(chat.ID, bot.ID, model.ShareSkill, "")
 			m.RunID, m.RootID = run.ID, run.RootID
 			m.Card = &model.Card{Title: s.Name, Detail: s.Summary}
+			if c.wanted(run) {
+				if err := c.moveSkill(bot.ID, s.Name); err != nil {
+					return "", err
+				}
+				m.Card.Status = model.CardYes
+				b.add = append(b.add, m)
+				return "好了，所有成员都能用了", nil
+			}
 			c.addCard(b, m, "decide")
 			return "已提议，用户同意后所有成员都能用", nil
 		}

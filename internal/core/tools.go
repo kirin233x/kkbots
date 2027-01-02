@@ -203,6 +203,37 @@ func (c *Core) tool(b *batch, a *active, r *model.Run, chat *model.Chat, bot *mo
 		c.stopTask(b, t)
 		return "已停下", nil
 
+	case "undo_task":
+		var t *model.Task
+		for _, x := range c.tasks {
+			if x.ChatID == chat.ID && x.Num == in.Num {
+				t = x
+			}
+		}
+		switch {
+		case r.Trigger == "" || r.Trigger != r.RootID:
+			return "", errors.New("只有用户说要退回时才能退")
+		case t == nil:
+			return "", errors.New("没有这个任务。用 list_tasks 看编号")
+		case len(t.Changes) == 0:
+			return "", errors.New("它没有改过文件，不用退")
+		case t.Dropped:
+			return "", errors.New("已经退回过了")
+		case c.hasLiveRun(t.ID):
+			return "", errors.New("它还在做，先用 stop_task 停掉")
+		}
+		id, num, chatID := t.ID, t.Num, chat.ID
+		b.after = append(b.after, func() {
+			c.wg.Add(1)
+			go func() {
+				defer c.wg.Done()
+				if err := c.DiscardTask(id); err != nil {
+					_ = c.do(func(b *batch) error { c.notice(b, chatID, fmt.Sprintf("#%d 没能退回：%v", num, err)); return nil })
+				}
+			}()
+		})
+		return "正在退回，结果会显示在聊天里", nil
+
 	case "list_tasks":
 		statuses := c.progressMap()
 		var list []*model.Task

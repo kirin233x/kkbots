@@ -25,8 +25,13 @@ const (
 	trustNudges = 80                  // 最多催这么多次
 	trustIdle   = 3                   // 连着催几次都没有新动静就收工
 	trustTries  = 12                  // 一件活出错最多再试几次
+	plainTries  = 2                   // 用户在的时候，出错先自己试这么多次再找他
+	plainTurns  = 4                   // 用户在的时候，到时限最多自己接着做几轮
 	trustKeep   = 14 * 24 * time.Hour // 直接合进来的改动，多久以内能退回
 )
+
+// hopeless 是再试也没用、要用户处理的错。
+var hopeless = regexp.MustCompile(`(?i)登录|找不到|没有叫|不支持|请先安装|路径用不了|log ?in|sign ?in|unauthorized|authentication|invalid api key|credit balance`)
 
 var retryAfter = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour}
 
@@ -64,8 +69,8 @@ func (c *Core) away(chatID string) *trust {
 	return nil
 }
 
-// waived 说这个会话做完的事不用等验收。需要持有锁。
-func (c *Core) waived(chatID string) bool { return c.settings.Trust || c.away(chatID) != nil }
+// waived 说这个会话做完的事不用等验收。默认就不用，除非用户在设置里要求每件都等他点头。需要持有锁。
+func (c *Core) waived(chatID string) bool { return !c.settings.Careful || c.away(chatID) != nil }
 
 func (c *Core) saveTrust(b *batch, t trust) *trust {
 	c.trusts[t.ChatID] = &t
@@ -239,10 +244,23 @@ func (c *Core) digest(b *batch, chatID, botID, runID, text string) {
 
 // retry 放手时出错或超时，过一会儿自己再试。返回假表示试够了，照常问用户。需要持有锁。
 func (c *Core) retry(b *batch, r *model.Run, t *model.Task, why string) bool {
-	if c.away(r.ChatID) == nil || r.Tries >= trustTries || c.bots[r.BotID] == nil || c.chats[r.ChatID] == nil {
+	if c.bots[r.BotID] == nil || c.chats[r.ChatID] == nil {
 		return false
 	}
-	when := c.now().Add(retryAfter[min(r.Tries, len(retryAfter)-1)])
+	tries, steps := trustTries, retryAfter
+	if c.away(r.ChatID) == nil {
+		tries, steps = plainTries, []time.Duration{10 * time.Second, time.Minute}
+		if why == "" {
+			tries = plainTurns
+		}
+		if c.settings.Careful || hopeless.MatchString(why) {
+			return false // 要用户动手才能好的，马上说
+		}
+	}
+	if r.Tries >= tries {
+		return false
+	}
+	when := c.now().Add(steps[min(r.Tries, len(steps)-1)])
 	said := ""
 	if why == "" { // 只是到了时限，马上接着做
 		when = time.Time{}
@@ -264,7 +282,11 @@ func (c *Core) retry(b *batch, r *model.Run, t *model.Task, why string) bool {
 	c.runs[next.ID] = next
 	b.put("run", next.ID, next)
 	if why != "" {
-		c.notice(b, r.ChatID, fmt.Sprintf("%s 这次没跑成，%s%s 自动再试。", c.botName(r.BotID), said, when.Format("15:04")))
+		at := when.Format("15:04") + " "
+		if when.Sub(c.now()) < 2*time.Minute {
+			at = "马上"
+		}
+		c.notice(b, r.ChatID, fmt.Sprintf("%s 这次没跑成，%s%s再试一次。", c.botName(r.BotID), said, at))
 	}
 	return true
 }
@@ -447,6 +469,13 @@ func (c *Core) landed(b *batch, t *model.Task, list []model.Change) {
 		m.TaskID, m.RunID, m.RootID = t.ID, t.LastRun, t.RootID
 		m.Card = &model.Card{Title: t.Title, Status: model.CardAuto}
 		b.add = append(b.add, m)
+		if c.away(t.ChatID) == nil { // 放手时等汇总，不一件件打扰
+			n := 0
+			for _, x := range list {
+				n += len(x.Files) + x.More
+			}
+			b.notifies = append(b.notifies, Notification{Kind: "done", Title: c.botName(t.Assignee), Body: fmt.Sprintf("做完了：%s（改了 %d 个文件）", t.Title, n), ChatID: t.ChatID})
+		}
 	}
 	c.report(b, t)
 }

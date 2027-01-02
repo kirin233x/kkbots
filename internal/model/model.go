@@ -303,7 +303,8 @@ type Settings struct {
 	UserName       string            `json:"userName"`
 	NoCopy         bool              `json:"noCopy"`             // 代码任务也直接在原目录里做
 	NoUpkeep       bool              `json:"noUpkeep"`           // 不要每晚整理记忆
-	Trust          bool              `json:"trust"`              // 做完直接合进来，不用逐个验收
+	Careful        bool              `json:"careful"`            // 每件都等用户点头；默认直接做完，搞不定才找他
+	Version        int               `json:"version"`            // 设置的版本，默认值变过以后用来迁移
 	Theme          string            `json:"theme"`              // "system"、"dark"、"light"
 	Accounts       map[string]string `json:"accounts,omitempty"` // 后端 → 正在用的账号，没有就是默认那份
 }

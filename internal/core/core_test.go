@@ -56,6 +56,7 @@ type harness struct {
 	be     backend.Backend // 换掉默认的假后端
 	env    []string
 	chatty bool // 忙的时候由测试自己回话
+	easy   bool // 用默认的「直接做完」
 	polite bool // 要求先开口再动手
 }
 
@@ -105,6 +106,10 @@ func (h *harness) open() {
 		h.t.Fatal(err)
 	}
 	h.c = c
+	if s := c.State().Settings; !h.easy && !s.Careful { // 多数测试要看验收和卡片
+		s.Careful = true
+		must(h.t, c.SaveSettings(s))
+	}
 	c.Start()
 }
 

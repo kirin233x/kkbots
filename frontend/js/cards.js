@@ -71,7 +71,7 @@ export function Card({ m, inChat, near }) {
   // 以后都直接合进来。这一件也一起通过。
   const always = async () => {
     setBusy(true)
-    if (await act('saveSettings', { settings: { ...store.state.settings, trust: true } })) {
+    if (await act('saveSettings', { settings: { ...store.state.settings, careful: false } })) {
       await approve(task)
       toast('以后做完直接合进来，都能退回。在设置里可以改回来', 'ok')
     }
@@ -153,7 +153,7 @@ export function Card({ m, inChat, near }) {
         <button class="primary" disabled=${busy || !task || task.merging} onClick=${async () => { setBusy(true); await approve(task); setBusy(false) }}>${task?.merging ? '正在合并…' : '通过'}</button>
         <button disabled=${busy || !task || task.merging} onClick=${() => setRejecting(true)}>打回</button>
         ${task?.changes?.length > 0 && html`<button class="quiet" disabled=${busy || task.merging} onClick=${() => discard(task)}>不要了</button>`}
-        ${!store.state.settings.trust && html`<button class="quiet" disabled=${busy || task?.merging} title="以后做完直接合进来，不再一件件问你；随时能退回，设置里可以改回来" onClick=${always}>以后都不用问</button>`}
+        ${store.state.settings.careful && html`<button class="quiet" disabled=${busy || task?.merging} title="以后做完直接合进来，不再一件件问你；随时能退回，设置里可以改回来" onClick=${always}>以后都不用问</button>`}
         ${task?.merged?.length > 0 && inChat && html`<button class="quiet" onClick=${() => set({panel:'tasks',task:task.id})}>合并记录 (${task.merged.length})</button>`}
         ${task && store.display.process && html`<button class="quiet" onClick=${() => set({ modal: { type: 'log', runId: task.lastRun } })}>看过程</button>`}`
       break

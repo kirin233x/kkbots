@@ -885,6 +885,9 @@ func (c *Core) report(b *batch, done *model.Task) {
 		b.put("task", t.ID, t)
 	}
 	ending := "请向用户汇总，说清楚哪些还没验收。除非确实要返工，不要再点名成员。"
+	if c.waived(done.ChatID) {
+		ending = "完成的都已经合进用户的目录，不用他验收。用户要的还有没做的就接着派；都做完了就向他汇总：做成了什么、怎么确认的、有什么要他知道。"
+	}
 	if c.away(done.ChatID) != nil {
 		ending = "完成的都已经合进用户的目录。对照用户的原话，还有没做的就马上接着派，不要停下来汇报；全都做完、检查过了，就运行 all_done。"
 	}
