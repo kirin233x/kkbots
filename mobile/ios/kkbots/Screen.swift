@@ -20,6 +20,9 @@ final class Screen: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScri
         let conf = WKWebViewConfiguration()
         conf.userContentController.add(Weak(self), name: "kk")
         conf.allowsInlineMediaPlayback = true
+        #if DEBUG
+        Probe.install(conf.userContentController)
+        #endif
         web = WKWebView(frame: .zero, configuration: conf)
         web.navigationDelegate = self
         web.uiDelegate = self

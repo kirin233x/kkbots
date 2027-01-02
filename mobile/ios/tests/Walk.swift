@@ -30,9 +30,55 @@ final class Walk: XCTestCase {
         app.webViews.buttons["发送"].tap()
     }
 
+    private func mark(_ s: String) {
+        guard let p = env["KKBOTS_PROBE"], let h = FileHandle(forWritingAtPath: p) else { return }
+        h.seekToEndOfFile()
+        h.write(Data("## \(s)\n".utf8))
+        try? h.close()
+        sleep(1)
+    }
+
+    /// 手感：返回手势、键盘、上下滑、弹窗。数字由页面里的量具记，run.js 来判。
+    private func feel() {
+        guard env["KKBOTS_PROBE"] != nil else { return }
+        let web = app.webViews, at = { (x: CGFloat, y: CGFloat) in self.app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        let group = web.buttons.matching(NSPredicate(format: "label CONTAINS '工作群'")).firstMatch
+        mark("左边缘划回首页")
+        at(0.005, 0.5).press(forDuration: 0.05, thenDragTo: at(0.9, 0.5), withVelocity: 1200, thenHoldForDuration: 0)
+        sleep(2)
+        mark("点开聊天")
+        wait(group, "划回了首页")
+        group.tap()
+        sleep(2)
+        mark("按返回")
+        web.buttons["返回"].tap()
+        sleep(2)
+        mark("再点开")
+        group.tap()
+        sleep(2)
+        mark("弹出键盘")
+        web.textViews.firstMatch.tap()
+        sleep(2)
+        mark("收起键盘")
+        at(0.5, 0.35).tap()
+        sleep(2)
+        mark("上下滑")
+        at(0.5, 0.35).press(forDuration: 0.02, thenDragTo: at(0.5, 0.6), withVelocity: 2000, thenHoldForDuration: 0)
+        sleep(1)
+        at(0.5, 0.6).press(forDuration: 0.02, thenDragTo: at(0.5, 0.3), withVelocity: 2000, thenHoldForDuration: 0)
+        sleep(2)
+        mark("退到后台再回来")
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        app.activate()
+        sleep(4)
+        mark("完")
+    }
+
     func testWalk() throws {
         continueAfterFailure = false
         let link = try XCTUnwrap(env["KKBOTS_LINK"])
+        if let p = env["KKBOTS_PROBE"] { app.launchEnvironment["KKBOTS_PROBE"] = p; FileManager.default.createFile(atPath: p, contents: nil) }
         app.launch()
         let web = app.webViews
         wait(web.buttons["扫码绑定"], "绑定页", 60)
@@ -72,6 +118,7 @@ final class Walk: XCTestCase {
         app.activate()
         say("@助理 你好")
         wait(web.staticTexts.matching(NSPredicate(format: "label CONTAINS '我是助理'")).firstMatch, "回来后还能聊", 30)
+        feel()
         // 重开应用，不用再绑。
         app.terminate()
         app.launch()
