@@ -9,6 +9,7 @@ import { Create } from './create.js'
 import { ConfirmHost, Toasts, Icon, confirm } from './ui.js'
 import { Items, Presence, Roll } from './motion.js'
 import { Menus } from './menu.js'
+import { Home, Lost, Offline, startPhone, layered, edgeSwipe, swipeReply } from './phone.js'
 
 function Inbox() {
   const cards = store.state.cards
@@ -88,13 +89,17 @@ function App() {
     if (!behind && document.activeElement?.closest('.leaving')) document.querySelector('.composer textarea')?.focus({ preventScroll: true })
   }, [behind])
 
-  if (!store.ready) return html`<${Toasts}/>`
+  useEffect(() => { if (store.phone) { startPhone(); edgeSwipe(); swipeReply() } }, [store.phone])
+  useEffect(layered)
+
+  if (!store.ready) return html`${store.lost && html`<${Lost} retry=${store.lost.retry}/>`}<${Toasts}/>`
   const c = chat(store.chat)
   const panel = store.view === 'chat' && c && store.panel
   return html`<div class=${'layout' + (panel ? ' with-panel' : '') + (store.folded || panel && tight() ? ' folded' : '')} inert=${behind}>
-      <${Sidebar}/>
+      ${store.phone ? html`<${Home}/>` : html`<${Sidebar}/>`}
       <${Presence}>${store.sidebar && html`<div class="scrim" onClick=${() => set({ sidebar: false })}></div>`}</${Presence}>
-      <main class="sheet">
+      <main class=${'sheet' + (store.home ? ' away' : '')} inert=${store.phone && store.home}>
+        ${store.phone && html`<${Offline}/>`}
         ${store.view === 'inbox' ? html`<${Inbox} key="inbox"/>` : c ? html`<${Chat} key="chat" c=${c}/>` : html`<section class="chat" key="none"><header class="top"><${Unfold}/></header><div class="all-clear"><p>还没有成员</p>
           <button class="primary" onClick=${() => set({ create: {} })}>新建 bot</button></div></section>`}
       </main>

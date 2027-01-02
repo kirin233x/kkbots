@@ -1,6 +1,7 @@
 // 界面状态。所有数据以应用推来的为准，这里只缓存和记界面自己的选择。
 import { useState, useEffect } from '../vendor/preact-htm.js'
 import { call, connect } from './api.js'
+import { checkBond } from './phone.js'
 
 const saved = key => {
   try { return JSON.parse(localStorage.getItem('kkbots:' + key)) } catch { return null }
@@ -12,6 +13,9 @@ export const store = {
   ready: false,
   online: true,
   host: false,
+  phone: false,          // 在手机应用里
+  phones: false,         // 这台电脑能绑定手机
+  home: true,            // 手机上停在首页
   voice: false,          // 桌面版带着语音助手
   state: null,
   messages: {}, // chatId -> 按 seq 排好的消息
@@ -138,7 +142,7 @@ export async function loadEarlier(chatId) {
 
 export function markRead() {
   const c = chat(store.chat)
-  if (c && store.view === 'chat' && !document.hidden && c.lastSeq > c.readSeq) call('read', { chatId: c.id }).catch(() => {})
+  if (c && store.view === 'chat' && !(store.phone && store.home) && !document.hidden && c.lastSeq > c.readSeq) call('read', { chatId: c.id }).catch(() => {})
 }
 
 export function setNotes(taskId, list) {
@@ -236,7 +240,7 @@ function applyState(state) {
     store.chat = first?.id || null
     if (store.chat) load(store.chat)
   }
-  applyTheme(state.settings.theme)
+  applyTheme(store.phone ? 'system' : state.settings.theme) // 手机跟手机的系统走
   markRead()
 }
 
@@ -257,6 +261,8 @@ function onEvent(e) {
 
 function sync(data) {
   store.host = data.host
+  store.phone = data.phone
+  store.phones = data.phones
   store.voice = data.voice
   applyState(data.state)
   store.streams = Object.fromEntries(data.streams.map(s => [s.runId, s]))
@@ -268,7 +274,8 @@ function sync(data) {
 }
 
 export function start() {
-  connect(onEvent, sync, online => set({ online })).catch(e => toast(e.message))
+  const go = () => connect(onEvent, sync, online => { set({ online }); if (!online) checkBond() }).then(() => set({ lost: null }), e => { set({ lost: { retry: go }, online: false, ready: false, why: e.message }); checkBond() })
+  go()
   document.addEventListener('visibilitychange', markRead)
   window.addEventListener('focus', markRead)
 }

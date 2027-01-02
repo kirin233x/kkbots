@@ -1,5 +1,7 @@
 // 和应用通信。网页版用事件流，桌面版用 Wails 事件。
 
+import { native } from './phone.js'
+
 let runtime = null
 
 export async function call(method, body) {
@@ -25,18 +27,30 @@ export async function connect(onEvent, onSync, onOnline) {
     return first
   }
   onSync(first)
-  const es = new EventSource('/api/events')
-  es.onmessage = e => onEvent(JSON.parse(e.data))
-  es.onopen = async () => {
-    onOnline(true)
-    onSync(await call('state'))
+  let es, timer
+  const open = () => {
+    clearTimeout(timer)
+    es?.close()
+    es = new EventSource('/api/events')
+    es.onmessage = e => onEvent(JSON.parse(e.data))
+    es.onopen = async () => {
+      try { onSync(await call('state')); onOnline(true) } catch { onOnline(false) }
+    }
+    es.onerror = () => {
+      onOnline(false)
+      // 对方明确回绝时浏览器不再自己重连。
+      if (es.readyState === 2) { clearTimeout(timer); timer = setTimeout(open, 1500) }
+    }
   }
-  es.onerror = () => onOnline(false)
+  open()
+  // 手机从后台回来，旧连接可能已经断了自己还不知道。
+  if (first.phone) document.addEventListener('visibilitychange', () => { if (!document.hidden) open() })
   return first
 }
 
 export function openExternal(url) {
   if (runtime) runtime.Browser.OpenURL(url)
+  else if (native('open', { url })) return
   else window.open(url, '_blank', 'noopener,noreferrer')
 }
 

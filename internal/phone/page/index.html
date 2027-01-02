@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>kkbots</title>
+<link rel="stylesheet" href="/page/pair.css">
+</head>
+<body>
+<main>
+  <div class="cast" aria-hidden="true">
+    <svg viewBox="0 0 100 100" class="a"><path d="M28 4c8 0 14 4 22 4s14-4 22-4c16 0 24 10 24 24 0 8-4 14-4 22s4 14 4 22c0 16-8 24-24 24-8 0-14-4-22-4s-14 4-22 4C12 96 4 88 4 72c0-8 4-14 4-22s-4-14-4-22C4 12 12 4 28 4z"/><g><rect x="36" y="38" width="8" height="22" rx="4"/><rect x="58" y="38" width="8" height="22" rx="4"/></g></svg>
+    <svg viewBox="0 0 100 100" class="b"><rect x="4" y="4" width="92" height="92" rx="28"/><g><rect x="34" y="38" width="8" height="22" rx="4"/><rect x="58" y="38" width="8" height="22" rx="4"/></g></svg>
+    <svg viewBox="0 0 100 100" class="c"><circle cx="50" cy="50" r="46"/><g><rect x="34" y="38" width="8" height="22" rx="4"/><rect x="58" y="38" width="8" height="22" rx="4"/></g></svg>
+  </div>
+  <h1>绑定你的电脑</h1>
+  <p class="lead">bots 在电脑上干活，<br>手机上派活、点头、看成果。</p>
+  <ol>
+    <li>在电脑上打开 kkbots 的设置</li>
+    <li>选「手机」，按「显示二维码」</li>
+  </ol>
+  <p class="say" role="alert" hidden></p>
+  <button class="go" id="scan">扫码绑定</button>
+  <button class="more" id="by-hand">没法扫码，粘贴链接</button>
+  <form hidden><input type="url" placeholder="kkbots://pair?…" aria-label="绑定链接" autocomplete="off" autocapitalize="off"><button class="go">绑定</button></form>
+</main>
+<script src="/page/pair.js"></script>
+</body>
+</html>

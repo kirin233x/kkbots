@@ -10,6 +10,7 @@ import { Presence, Roll, animate, calm, ease } from './motion.js'
 import { brainText, useCatalog } from './brain.js'
 import { Files, addFiles } from './files.js'
 import { QuotaTag } from './accounts.js'
+import { goBack } from './phone.js'
 import { StateTag, dispatchOf, plain, taskState } from './status.js'
 
 function Header({ c }) {
@@ -42,7 +43,7 @@ function Trust({ c }) {
 }
 
 // Unfold 只在侧栏收起（或窗口很窄）时出现。
-export const Unfold = () => html`<button class="tool unfold" data-tip="打开侧栏（⌘\\）" aria-label="打开侧栏" onClick=${() => set(innerWidth <= 760 ? { sidebar: true, panel: null } : store.folded ? { folded: false } : { panel: null })}><${Icon} name="side"/></button>`
+export const Unfold = () => store.phone ? html`<button class="tool unfold" aria-label="返回" onClick=${goBack}><${Icon} name="back" size=${22}/></button>` : html`<button class="tool unfold" data-tip="打开侧栏（⌘\\）" aria-label="打开侧栏" onClick=${() => set(innerWidth <= 760 ? { sidebar: true, panel: null } : store.folded ? { folded: false } : { panel: null })}><${Icon} name="side"/></button>`
 
 // Stream 把一批批到的字匀速放出来。写完以后换成普通文字。
 function Stream({ text, live, names, fromStart }) {

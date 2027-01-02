@@ -1,1 +1,11 @@
 build/out/
+
+/mobile/android/.gradle/
+/mobile/android/.kotlin/
+/mobile/android/build/
+/mobile/android/app/build/
+/mobile/android/app/libs/
+/mobile/android/local.properties
+/mobile/ios/Link.xcframework/
+/build/ios/
+xcuserdata/

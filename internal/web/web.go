@@ -22,6 +22,7 @@ import (
 
 	"github.com/kirin233x/kkbots/internal/core"
 	"github.com/kirin233x/kkbots/internal/model"
+	"github.com/kirin233x/kkbots/internal/remote"
 	"github.com/kirin233x/kkbots/internal/voice"
 )
 
@@ -41,6 +42,8 @@ type UI struct {
 	Token  string // 网页版必填；桌面版在进程内访问，留空
 	Host   Host
 	Voice  *voice.Listener // 语音输入，只有带着助手的桌面版才有
+	Phones *remote.Host    // 手机绑定，给手机用的那份留空
+	Phone  bool            // 这份是给手机用的
 	peeks  peeks
 }
 
@@ -70,7 +73,7 @@ func (u *UI) call(method string, in request) (any, error) {
 	c := u.Core
 	switch method {
 	case "state":
-		return map[string]any{"state": c.State(), "streams": c.Streams(), "host": u.Host != nil, "voice": u.Voice.Ready()}, nil
+		return map[string]any{"state": c.State(), "streams": c.Streams(), "host": u.Host != nil, "voice": u.Voice.Ready(), "phone": u.Phone, "phones": u.Phones != nil}, nil
 	case "listen":
 		return nil, u.Voice.Start(c.Names(in.ChatID))
 	case "hush":
@@ -112,6 +115,20 @@ func (u *UI) call(method string, in request) (any, error) {
 			return nil, err
 		}
 		return nil, u.Host.OpenFile(s.Path)
+	case "pairPhone", "stopPairing", "phones", "removePhone":
+		if u.Phones == nil {
+			return nil, errors.New("这里不能绑定手机")
+		}
+		switch method {
+		case "pairPhone":
+			return u.Phones.Pair()
+		case "stopPairing":
+			u.Phones.StopPairing()
+			return nil, nil
+		case "removePhone":
+			return nil, u.Phones.Remove(in.ID)
+		}
+		return u.Phones.Status(), nil
 	case "allowAlways":
 		return nil, c.AllowAlways(in.ID)
 	case "removeAllow":

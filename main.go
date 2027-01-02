@@ -18,10 +18,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/kirin233x/kkbots/internal/app"
+	"github.com/kirin233x/kkbots/internal/remote"
 	"github.com/kirin233x/kkbots/internal/shellenv"
 	"github.com/kirin233x/kkbots/internal/web"
 )
@@ -129,6 +131,19 @@ func guard() int {
 	return 0
 }
 
+// phones 开手机绑定。开不了不影响别的，说一声就行。
+func phones(a *app.App) *remote.Host {
+	var addrs []string
+	if v := os.Getenv("KKBOTS_PHONE_ADDRS"); v != "" { // 测试和演示时指定地址
+		addrs = strings.Split(v, ",")
+	}
+	h, err := remote.Open(remote.Options{Dir: a.DataDir, API: &web.UI{Core: a.Core, Assets: assets(), Phone: true}, Assets: assets(), Subscribe: a.Core.Subscribe, Addrs: addrs})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "手机连接不可用:", err)
+	}
+	return h
+}
+
 func serve(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := flags.Int("port", 8765, "监听端口（只监听本机）")
@@ -149,7 +164,11 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: &web.UI{Core: a.Core, Assets: assets(), Token: token}, ReadHeaderTimeout: 10 * time.Second}
+	ph := phones(a)
+	if ph != nil {
+		defer ph.Close()
+	}
+	srv := &http.Server{Handler: &web.UI{Core: a.Core, Assets: assets(), Token: token, Phones: ph}, ReadHeaderTimeout: 10 * time.Second}
 	fmt.Printf("kkbots 已启动，用浏览器打开：\n  http://%s/?token=%s\n数据目录：%s\n", listener.Addr(), token, a.DataDir)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)

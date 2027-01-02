@@ -1,11 +1,12 @@
 // 成果：在应用里直接看 bot 做出来的网页、图片、文档、表格。
 import { html, useState, useEffect } from '../vendor/preact-htm.js'
-import { store, set, act, name, jump } from './store.js'
+import { store, set, act, name, jump, toast } from './store.js'
 import { Icon, Modal, Segments, time } from './ui.js'
 import { Markdown } from './markdown.js'
 import { highlight } from './highlight.js'
 import { Items } from './motion.js'
 import { size } from './files.js'
+import { native } from './phone.js'
 
 export const peek = id => set({ modal: { type: 'work', id, back: store.modal?.type === 'works' ? store.modal : null } })
 
@@ -59,7 +60,7 @@ export function Peek({ id, back, close }) {
   const [s, setS] = useState(null)
   useEffect(() => { act('openWork', { id }).then(r => r ? setS(r) : close()) }, [id])
   const leave = () => back ? set({ modal: back }) : close()
-  const save = id.startsWith('f:') && !store.host && html`<a class="button" href=${'/files/' + id.slice(2)} download=${s?.name}>下载</a>`
+  const save = store.phone ? s && (s.url || id.startsWith('f:')) && html`<button onClick=${() => { if (!native('share', { url: s.url || '/files/' + id.slice(2), name: s.name })) toast('在手机应用里才能分享') }}>分享</button>` : id.startsWith('f:') && !store.host && html`<a class="button" href=${'/files/' + id.slice(2)} download=${s?.name}>下载</a>`
   return html`<${Modal} title=${s?.name || '成果'} onClose=${leave} size="peek" head=${html`<span class="peek-name">${back && html`<button class="tool" aria-label="回到成果列表" onClick=${leave}><${Icon} name="back" size=${16}/></button>`}<b title=${s?.name}>${s?.name || '正在打开…'}</b>${s && html`<small>${kinds[s.kind]} · ${size(s.size)}</small>`}<span class="spacer"></span>
       ${s && store.host && html`<button onClick=${() => act('launchWork', { id })}>用别的应用打开</button>`}${save}</span>`}>
     ${s ? html`<${Inside} s=${s}/>` : html`<div class="image-view"><p class="muted">正在打开…</p></div>`}

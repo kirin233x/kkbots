@@ -1,0 +1,90 @@
+import Link
+import Network
+import UIKit
+import UserNotifications
+
+/// 整个应用只有一条和电脑的连接。
+final class Hub: NSObject, LinkEventsProtocol {
+    static let shared = Hub()
+    lazy var link: LinkComputer = {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("link")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return LinkConnect(dir.path, SafeVault(), self)!
+    }()
+    let work = DispatchQueue(label: "link", attributes: .concurrent)
+    private let paths = NWPathMonitor()
+    var onGone: (() -> Void)?
+
+    func watchNetwork() {
+        var first = true
+        paths.pathUpdateHandler = { [self] path in
+            if !first, path.status == .satisfied { work.async { self.link.moved() } }
+            first = false
+        }
+        paths.start(queue: DispatchQueue(label: "path"))
+    }
+
+    func gone() { DispatchQueue.main.async { self.onGone?() } }
+
+    /// 应用没在前台但还活着时用本机通知。长时间在后台要靠苹果推送，见 docs/MOBILE.md。
+    func notify(_ id: Int64, kind: String?, title: String?, body: String?, chatID: String?) {
+        DispatchQueue.main.async {
+            guard UIApplication.shared.applicationState != .active else { return }
+            let c = UNMutableNotificationContent()
+            c.title = title ?? ""
+            c.body = body ?? ""
+            c.sound = .default
+            c.threadIdentifier = chatID ?? ""
+            c.userInfo = ["chat": chatID ?? ""]
+            if kind != "done" { c.interruptionLevel = .active }
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(id)", content: c, trigger: nil))
+        }
+    }
+}
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        Hub.shared.watchNetwork()
+        return true
+    }
+
+    func application(_: UIApplication, configurationForConnecting s: UISceneSession, options _: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: nil, sessionRole: s.role)
+        c.delegateClass = SceneDelegate.self
+        return c
+    }
+
+    // 点通知进来，直接到那个会话。
+    func userNotificationCenter(_: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        let id = r.notification.request.content.userInfo["chat"] as? String ?? ""
+        await MainActor.run { Screen.current?.open(chat: id) }
+    }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options o: UIScene.ConnectionOptions) {
+        guard let s = scene as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: s)
+        let screen = Screen()
+        w.rootViewController = screen
+        w.makeKeyAndVisible()
+        window = w
+        if let u = o.urlContexts.first?.url { screen.ask(link: u.absoluteString) }
+    }
+
+    func scene(_: UIScene, openURLContexts c: Set<UIOpenURLContext>) {
+        if let u = c.first?.url { Screen.current?.ask(link: u.absoluteString) }
+    }
+
+    func sceneWillEnterForeground(_: UIScene) { Screen.current?.refresh() }
+
+    // 刚切到后台时多撑一会儿，正好做完的那件还能通知到。
+    func sceneDidEnterBackground(_: UIScene) {
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+    }
+}

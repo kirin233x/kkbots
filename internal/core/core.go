@@ -454,10 +454,8 @@ func (c *Core) commit(b *batch) error {
 		s := c.snapshot()
 		c.emit(Event{Type: "state", State: &s})
 	}
-	if c.settings.Notify {
-		for i := range b.notifies {
-			c.emit(Event{Type: "notify", Notify: &b.notifies[i]})
-		}
+	for i := range b.notifies { // 弹不弹由各个窗口自己定
+		c.emit(Event{Type: "notify", Notify: &b.notifies[i]})
 	}
 	for _, f := range b.after {
 		f()

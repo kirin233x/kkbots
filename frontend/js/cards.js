@@ -103,10 +103,10 @@ export function Card({ m, inChat, near }) {
   let body, actions, meta, title = c.title
   switch (m.kind) {
     case 'permission':
-      body = html`<pre class="command">${c.detail}</pre>${c.always && html`<p class="muted">选「总是允许」：以后在这个项目里${c.always}，都不再问。</p>`}`
+      body = html`<pre class="command">${c.detail}</pre>${c.always && !store.phone && html`<p class="muted">选「总是允许」：以后在这个项目里${c.always}，都不再问。</p>`}`
       actions = rejecting ? html`<${Reply} focus=${true} placeholder="可以写一句原因或别的做法" action="拒绝" danger=${true} busy=${busy} onSend=${t => answer(false, t)} onCancel=${() => setRejecting(false)}/>` : html`
         <button class="primary" disabled=${busy} onClick=${() => answer(true)}>允许这一次</button>
-        ${c.always && html`<button disabled=${busy} title=${`以后在这个项目里，${c.always}都不再问。设置里可以收回`} onClick=${async () => { setBusy(true); await act('allowAlways', { id: m.id }); setBusy(false) }}>总是允许</button>`}
+        ${c.always && !store.phone && html`<button disabled=${busy} title=${`以后在这个项目里，${c.always}都不再问。设置里可以收回`} onClick=${async () => { setBusy(true); await act('allowAlways', { id: m.id }); setBusy(false) }}>总是允许</button>`}
         <button disabled=${busy} onClick=${() => setRejecting(true)}>拒绝</button>`
       break
     case 'question':

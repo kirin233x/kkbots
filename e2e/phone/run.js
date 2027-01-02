@@ -1,0 +1,188 @@
+// 手机走查：开一台演示用的「电脑」，拿手机去绑定它、用它。
+//
+//   node e2e/phone/run.js web       浏览器当手机（连接程序是真的，壳是假的）
+//   node e2e/phone/run.js android   连着的安卓设备或模拟器，先装好 debug 版
+//   node e2e/phone/run.js ios       iPhone 模拟器，先跑 scripts/build-ios.sh lib
+//
+// SHOTS 指定截图放哪。SLOW=2 放大等待时间。
+const { chromium, devices, _android } = require('playwright')
+const { spawn, execFileSync } = require('child_process')
+const fs = require('fs'), os = require('os'), path = require('path')
+
+const kind = process.argv[2] || 'web', slow = +(process.env.SLOW || 1), repo = path.join(__dirname, '..', '..')
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kkbots-phone-')), shots = process.env.SHOTS || dir
+fs.mkdirSync(shots, { recursive: true })
+const kids = []
+let failed = 0
+const ok = (what, v = true) => { console.log(`  ${v ? '✓' : '✗'} ${what}`); if (!v) failed++ }
+const rest = ms => new Promise(r => setTimeout(r, ms * slow))
+const run = (bin, args, env, re) => new Promise((resolve, reject) => {
+  const s = spawn(bin, args, { env: { ...process.env, ...env } })
+  kids.push(s)
+  let out = ''
+  const f = d => { out += d; s.out = out; const m = out.match(re); if (m) resolve([m[1], s]) }
+  s.stdout.on('data', f)
+  s.stderr.on('data', f)
+  setTimeout(() => reject(Error(`${bin} 没起来：${out}`)), 20000 * slow)
+})
+const env = { KKBOTS_DEMO: '1', KKBOTS_DATA: path.join(dir, 'data'), KKBOTS_WORKDIR: path.join(dir, 'work'), KKBOTS_PHONE_ADDRS: kind === 'android' ? '10.0.2.2' : '127.0.0.1', KKBOTS_WEB_TOKEN: 'phone-token' }
+const bins = path.join(dir, 'bin')
+const pc = () => run(path.join(bins, 'kkbots'), ['serve', '--port', '18490'], env, /(http:\S+token=\S+)/)
+const api = async (m, body = {}) => (await (await fetch('http://127.0.0.1:18490/api/' + m, { method: 'POST', headers: { 'content-type': 'application/json', cookie: 'kkbots=phone-token' }, body: JSON.stringify(body) })).json()).data
+const until = async (what, f, ms = 15000) => { for (const end = Date.now() + ms * slow; Date.now() < end; await new Promise(r => setTimeout(r, 200))) if (await f()) return true; throw Error('等不到：' + what) }
+
+// 在一个已经打开绑定页的手机页面上走一遍。
+async function walk(p, { bind, again, back }) {
+  let n = 0
+  const shot = async name => { await rest(600); await p.screenshot({ path: path.join(shots, `${kind}-${++n}-${name}.png`) }).catch(() => {}) }
+  p.setDefaultTimeout(12000 * slow)
+  p.on('pageerror', e => ok('页面报错：' + e.message, false))
+  await p.waitForSelector('#scan')
+  await shot('pair')
+  const { link } = await api('pairPhone')
+  await bind(link)
+  await p.waitForSelector('.home')
+  ok('绑上了，到首页')
+  const list = (await api('phones')).phones
+  ok('电脑上列出来', list.length === 1 && list[0].online)
+  await shot('home')
+  const send = async text => { await p.fill('.composer textarea', text); await p.tap('.go:not([disabled])') }
+  await p.tap('.talk:has-text("工作群")')
+  await send('@开发 做个报告')
+  await p.waitForSelector('.landed button:has-text("index.html")')
+  await shot('chat')
+  ok('没有横着溢出', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.sheet')).transform === 'none'))
+  await p.tap('.landed button:has-text("index.html")')
+  const page = p.frameLocator('.page-view')
+  await page.locator('#probe:has-text("应用")').waitFor()
+  ok('网页成果能看，脚本连不到应用', (await page.locator('#probe').innerText()) === '连不上应用')
+  ok('成果里的脚本碰不到手机系统', await page.locator('body').evaluate(() => !window.kkNative && !window.webkit?.messageHandlers?.kk))
+  await shot('work')
+  await back()
+  await p.waitForSelector('.modal', { state: 'detached' })
+  ok('返回先关弹窗', await p.locator('.home[inert]').count() === 1)
+  await p.locator('.composer input[type=file]').setInputFiles({ name: '要求.txt', mimeType: 'text/plain', buffer: Buffer.from('第一条') })
+  await p.waitForSelector('.tray .pack:not(.busy)')
+  await send('@开发 看附件')
+  await p.waitForSelector('.turn.theirs:has-text("收到 1 个附件")')
+  ok('附件传得过去')
+  await send('@开发 推送一下')
+  await p.waitForSelector('.k-permission')
+  ok('手机上没有「总是允许」', await p.locator('button:has-text("总是允许")').count() === 0)
+  await back()
+  await p.waitForSelector('.home:not([inert])')
+  await p.waitForSelector('.need-you')
+  await shot('needs')
+  await p.tap('.need-you')
+  await p.tap('button:has-text("允许这一次")')
+  await until('电脑上继续干', async () => !(await api('state')).state.cards.length)
+  ok('首页点头，电脑上继续')
+  await back()
+  await p.waitForSelector('.home:not([inert])')
+  const denied = await p.evaluate(async () => (await (await fetch('/api/saveSettings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json()).error)
+  ok('改设置要在电脑上', denied === '这个要在电脑上改')
+
+  kids[0].kill()
+  await p.waitForSelector('.home .offline-bar')
+  ok('电脑不在时说清楚')
+  await shot('offline')
+  await p.reload()
+  await p.waitForSelector('.lost')
+  await shot('lost')
+  kids[0] = (await pc())[1]
+  await p.tap('.lost .primary')
+  await p.waitForSelector('.home')
+  ok('电脑回来接着用，不用重新绑')
+  if (again) p = await again(p) || p
+  await api('removePhone', { id: list[0].id })
+  await p.waitForSelector('text=电脑那边断开了这台手机')
+  ok('电脑上断开，手机马上知道')
+}
+
+const phones = {
+  async web() {
+    execFileSync('go', ['build', '-o', bins + '/', './mobile/dev'], { cwd: repo })
+    const [url, dev] = await run(path.join(bins, 'dev'), [path.join(dir, 'phone')], {}, /手机 (\S+)/)
+    const b = await chromium.launch(), p = await (await b.newContext({ ...devices['iPhone 15'] })).newPage()
+    await p.goto(url)
+    await walk(p, {
+      back: () => p.goBack(),
+      bind: async link => { await p.tap('#scan'); await p.fill('input', link); await p.tap('form .go') },
+      again: async () => {
+        ok('通知送到手机', /通知 decide/.test(dev.out) && /通知 done/.test(dev.out))
+        await p.tap('.talk:has-text("开发")')
+        await p.fill('.composer textarea', '你好')
+        await p.tap('.go')
+        await p.waitForSelector('.turn.theirs')
+        await p.evaluate(() => {
+          const el = [...document.querySelectorAll('.turn.theirs')].pop(), r = el.getBoundingClientRect(), y = r.top + 20
+          const fire = (type, x) => { const t = new Touch({ identifier: 1, target: el, clientX: x, clientY: y }); el.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true })) }
+          fire('touchstart', 300); fire('touchmove', 260); fire('touchmove', 210); fire('touchend', 210)
+        })
+        await p.waitForSelector('.replying')
+        ok('往左划就是回复')
+        await p.goBack()
+      },
+    })
+    await b.close()
+  },
+  async android() {
+    const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8' })
+    const app = 'com.kirin233x.kkbots'
+    adb('shell', 'pm', 'clear', app)
+    adb('shell', 'pm', 'grant', app, 'android.permission.POST_NOTIFICATIONS')
+    adb('shell', 'dumpsys', 'deviceidle', 'whitelist', '+' + app)
+    adb('shell', 'am', 'start', '-W', '-n', app + '/.MainActivity')
+    const [d] = await _android.devices()
+    d.setDefaultTimeout(30000 * slow)
+    const p = await (await d.webView({ pkg: app }, { timeout: 60000 * slow })).page()
+    const screen = name => fs.writeFileSync(path.join(shots, `android-screen-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 }))
+    screen('pair')
+    await walk(p, {
+      back: async () => { adb('shell', 'input', 'keyevent', 'KEYCODE_BACK') },
+      // 从链接进来，要先问一声。
+      bind: async link => {
+        adb('shell', `am start -a android.intent.action.VIEW -d '${link}'`)
+        await d.wait({ text: '绑定' })
+        screen('ask')
+        await d.tap({ text: '绑定' })
+      },
+      again: async () => {
+        screen('home')
+        // 退到后台，做完了要弹通知；点通知直接到那个会话。
+        adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+        await rest(1500)
+        await api('send', { chatId: (await api('state')).state.chats.find(c => c.kind === 'group').id, text: '@开发 推送一下' })
+        await until('系统通知', () => adb('shell', 'dumpsys', 'notification', '--noredact').includes('推送'), 30000)
+        ok('在后台也收到系统通知')
+        adb('shell', 'cmd', 'statusbar', 'expand-notifications')
+        await rest(2000)
+        screen('notice')
+        await d.tap({ text: /推送/ })
+        await p.waitForSelector('.k-permission')
+        ok('点通知直接到那张卡片')
+        screen('from-notice')
+        await p.tap('.k-permission button:has-text("拒绝")')
+      },
+    })
+    await d.close()
+  },
+  async ios() {
+    const { link } = await api('pairPhone')
+    const code = await new Promise(r => spawn('xcodebuild', ['test', '-project', path.join(repo, 'mobile/ios/kkbots.xcodeproj'), '-scheme', 'kkbots', '-destination', process.env.DEST || 'platform=iOS Simulator,name=iPhone 16', '-derivedDataPath', path.join(repo, 'build/ios'), '-quiet'],
+      { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_KKBOTS_LINK: link, TEST_RUNNER_KKBOTS_SHOTS: shots } }).on('exit', r))
+    ok('iPhone 模拟器里走完一遍', code === 0)
+  },
+}
+
+;(async () => {
+  fs.mkdirSync(bins)
+  execFileSync('go', ['build', '-o', bins + '/', '.'], { cwd: repo })
+  const [, s] = await pc()
+  kids[0] = s
+  await phones[kind]()
+})().catch(e => ok('中断：' + e.message.split('\n').slice(0, 6).join(' | '), false)).finally(() => {
+  kids.forEach(k => k.kill())
+  console.log(failed ? `${failed} 处不对，截图在 ${shots}` : '全部通过')
+  process.exit(failed ? 1 : 0)
+})

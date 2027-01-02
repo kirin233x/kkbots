@@ -1023,3 +1023,74 @@ body:has(.modal.preferences) .layout ::-webkit-scrollbar-thumb { background: tra
   .preferences-page, .preferences section > header { padding-inline: 12px; }
   .preferences .set { flex-wrap: wrap; gap: 8px; }
 }
+
+/* ---- 绑定手机（电脑的设置里） ---- */
+.phones .set > .icon { color: var(--muted); flex: none; }
+.phones .set > span { flex: 1; }
+.pairing { display: flex; gap: 24px; align-items: center; padding: 8px 0 20px; animation: in .4s; }
+.code { position: relative; width: 216px; flex: none; border-radius: var(--r3); overflow: hidden; box-shadow: var(--near); }
+.code svg { display: block; width: 100%; }
+.code.dead svg { opacity: .12; }
+.code button { position: absolute; inset: 0; margin: auto; width: fit-content; }
+.pair-how ol { margin: 0 0 12px; padding-left: 20px; line-height: 1.9; }
+.pair-how p { margin: 0 0 8px; }
+
+/* ---- 手机应用 ---- */
+body.phone { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+body.phone .layout, body.phone .layout.with-panel, body.phone .layout.folded { grid-template-columns: minmax(0, 1fr); background: var(--sheet); overflow: hidden; }
+body.phone .home, body.phone .sheet { grid-column: 1; grid-row: 1; margin: 0; border-radius: 0; box-shadow: none; min-width: 0; min-height: 0; background: var(--sheet); display: flex; flex-direction: column; }
+body.phone .sheet { z-index: 2; transition: transform .42s var(--glide), visibility 0s; box-shadow: -12px 0 40px rgba(20, 28, 60, .1); }
+body.phone .sheet.away { transform: translateX(104%); visibility: hidden; transition: transform .36s var(--glide), visibility 0s .36s; }
+body.phone .home { transition: transform .42s var(--glide); }
+body.phone .home[inert] { transform: translateX(-22%); }
+body.phone .sheet > .chat, body.phone .sheet > * > .chat { flex: 1; min-height: 0; }
+.home-top { display: flex; align-items: center; gap: 4px; padding: 12px 12px 8px 20px; }
+.home-top h1 { font-size: var(--f7); font-weight: 600; letter-spacing: -.02em; margin: 0; }
+.home-list { flex: 1; overflow-y: auto; padding: 4px 12px 24px; -webkit-overflow-scrolling: touch; }
+.home-list h2 { margin: 20px 8px 6px; font-size: var(--f2); font-weight: 500; color: var(--muted); }
+body.phone .tool { width: 44px; height: 44px; }
+body.phone .top { height: 52px; padding: 0 6px 0 4px; }
+body.phone .top .title { font-size: 17px; }
+body.phone .brain-tag { display: none; }
+body.phone input, body.phone textarea { font-size: 16px; }
+body.phone .composer-wrap { padding: 0 10px 10px; }
+body.phone .reply-to { display: none; }
+body.phone [data-tip]::after { display: none; }
+body.phone .turn { touch-action: pan-y; }
+.pull { position: fixed; right: 14px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 99px; background: var(--fill-2); color: var(--accent-text); z-index: 9; pointer-events: none; animation: pop-in .3s var(--bounce); }
+.talk, .doing-now, .need-you { display: flex; align-items: center; gap: 14px; width: 100%; height: auto; padding: 10px 8px; background: none; border-radius: var(--r3); text-align: left; font-weight: 400; }
+.talk:active:not(:disabled), .doing-now:active:not(:disabled) { background: var(--fill); transform: none; }
+.talk-in { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.talk-top, .talk-more { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.talk-top b { flex: 1; font-size: 16px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-top time { font-size: var(--f1); color: var(--faint); font-variant-numeric: tabular-nums; }
+.talk-more span { flex: 1; min-width: 0; font-size: var(--f3); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-more .now { color: var(--accent-text); }
+.talk i { font-style: normal; flex: none; }
+.talk.topic { padding-left: 24px; }
+.twig-in { width: 30px; display: grid; place-items: center; color: var(--faint); }
+.need-you { margin: 4px 0; padding: 14px; background: color-mix(in srgb, var(--alert-fill) 9%, transparent); color: var(--text); }
+.need-you > span:nth-child(2), .doing-now > span:last-child { flex: 1; min-width: 0; display: grid; }
+.need-you b, .doing-now b { font-weight: 500; font-size: var(--f4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.need-you small, .doing-now small { color: var(--muted); font-size: var(--f2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.need-you b { color: var(--alert); }
+.need-faces { display: flex; } .need-faces > * + * { margin-left: -10px; }
+body.phone .panel { inset: 0; width: 100%; border-radius: 0; box-shadow: none; background: var(--sheet); }
+body.phone .panel-in { width: 100%; }
+body.phone .backdrop { align-items: flex-end; padding: 0; }
+body.phone .modal { width: 100%; max-width: none; max-height: 92%; border-radius: 24px 24px 0 0; transform-origin: 50% 100% !important; animation: sheet-up .44s var(--glide); }
+body.phone .leaving > .backdrop .modal { animation: sheet-down .24s var(--glide) forwards; }
+body.phone .modal.peek, body.phone .modal.changes { height: 96%; max-height: 96%; }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+.offline-bar { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px; flex: none; border-radius: 0; background: color-mix(in srgb, var(--alert-fill) 12%, var(--sheet)); color: var(--alert); font-size: var(--f2); font-weight: 500; animation: in .3s; }
+.spin { width: 12px; height: 12px; border-radius: 99px; border: 1.5px solid currentColor; border-top-color: transparent; animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.lost { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px; text-align: center; background: var(--sheet); animation: in .4s; }
+.lost h1 { font-size: var(--f6); font-weight: 500; margin: 20px 0 0; }
+.lost p { margin: 0; color: var(--muted); line-height: 1.7; }
+.lost .large { margin-top: 24px; min-width: 200px; height: 48px; }
+.lost-face { width: 84px; height: 84px; border-radius: 28px; background: var(--fill-2); display: flex; align-items: center; justify-content: center; gap: 14px; }
+.lost-face i { width: 14px; height: 3px; border-radius: 9px; background: var(--muted); }
+.rows .as-row { padding-left: 0; padding-right: 0; width: 100%; height: auto; background: none; border-radius: 0; text-align: left; font-weight: 400; color: inherit; }
+.as-row > span { flex: 1; }

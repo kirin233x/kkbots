@@ -11,6 +11,8 @@ import { Brain, Folder } from './brain.js'
 import { Changes } from './changes.js'
 import { Picture } from './files.js'
 import { Peek, Works } from './works.js'
+import { PhoneSettings } from './phone.js'
+import { Phones } from './phones.js'
 import { RoutineEditor } from './routines.js'
 import { Skills } from './skills.js'
 import { Upkeep } from './memory.js'
@@ -108,7 +110,7 @@ function Settings({ page: first }) {
   const s = store.state.settings
   const put = patch => act('saveSettings', { settings: { ...store.state.settings, ...patch } })
   const line = key => ({ defaultValue: s[key], onBlur: e => e.target.value !== s[key] && put({ [key]: e.target.value }), onKeyDown: e => e.key === 'Enter' && e.target.blur() })
-  const pages = [['通用', 'gear'], ['聊天', 'group'], ['任务与权限', 'tasks'], ['额度与账号', 'meter'], ['后端与数据', 'inbox']]
+  const pages = [['通用', 'gear'], ['聊天', 'group'], ['任务与权限', 'tasks'], ['额度与账号', 'meter'], store.phones && ['手机', 'phone'], ['后端与数据', 'inbox']].filter(Boolean)
   const [page, selectPage] = useState(first || '通用')
   return html`<${Modal} title="设置" onClose=${close} size="preferences" bare>
     <nav aria-label="设置分类">
@@ -141,6 +143,7 @@ function Settings({ page: first }) {
           <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
         </div>`}
         ${page === '额度与账号' && html`<${Accounts}/>`}
+        ${page === '手机' && html`<${Phones}/>`}
         ${page === '后端与数据' && html`<div class="rows">
           ${store.state.backends.map(b => html`<label class="set" key=${b.id}><span>${b.name}<small>${b.found ? '已找到' : '本机没找到'}</small></span><input class="bare" placeholder="自动查找" aria-label=${b.name + ' 路径'} defaultValue=${s.paths?.[b.id] || ''}
             onBlur=${e => { const v = e.target.value.trim(); if (v !== (s.paths?.[b.id] || '')) { delete store.catalogs[b.id]; put({ paths: { ...s.paths, [b.id]: v } }) } }} onKeyDown=${e => e.key === 'Enter' && e.target.blur()}/></label>`)}
@@ -268,6 +271,7 @@ function dialog(m) {
     case 'common': return html`<${Common} key="common"/>`
     case 'log': return html`<${Log} key=${'log' + m.runId} runId=${m.runId} live=${m.live}/>`
     case 'changes': return html`<${Changes} key=${'changes' + m.taskId} taskId=${m.taskId} first=${m.key} close=${close}/>`
+    case 'phone': return html`<${PhoneSettings} key="phone" close=${close}/>`
     case 'work': return html`<${Peek} key=${'work' + m.id} id=${m.id} back=${m.back} close=${close}/>`
     case 'works': return html`<${Works} key="works" botId=${m.botId} chatId=${m.chatId} close=${close}/>`
     case 'image': return html`<${Picture} key=${'image' + m.file.id} file=${m.file} close=${close}/>`
