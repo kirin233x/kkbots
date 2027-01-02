@@ -21,6 +21,8 @@ export const store = {
   messages: {}, // chatId -> 按 seq 排好的消息
   more: {},     // chatId -> 还有没有更早的
   catalogs: {},
+  usage: null,            // 每个 bot 今天、近 7 天用掉的 token
+  voiceStat: null,        // 桌面版语音输入在这台机器上的状态
   streams: {},  // runId -> 正在打的字
   chat: saved('chat'),
   panel: saved('panel'), // null | 'tasks' | 'info'
@@ -78,7 +80,7 @@ export function toast(text, kind = 'error') {
   const id = Math.random()
   store.toasts = [...store.toasts, { id, text, kind }]
   changed()
-  setTimeout(() => { store.toasts = store.toasts.filter(t => t.id !== id); changed() }, kind === 'error' ? 5000 : 2200)
+  setTimeout(() => { store.toasts = store.toasts.filter(t => t.id !== id); changed() }, kind === 'error' ? 5000 : kind === 'info' ? 3600 : 2200)
 }
 
 // act 调用应用，失败时弹提示并返回 false。
@@ -119,7 +121,9 @@ function upsert(list, m) {
 
 export async function load(chatId) {
   if (!chatId) return
+  const cleared = chat(chatId)?.clearedSeq
   const page = await act('messages', { chatId })
+  if (cleared !== chat(chatId)?.clearedSeq) return
   if (!Array.isArray(page)) return
   let list = store.messages[chatId] || []
   // 断线后重拉的一页和缓存接不上时，丢掉旧的。
@@ -133,7 +137,9 @@ export async function load(chatId) {
 export async function loadEarlier(chatId) {
   const list = store.messages[chatId]
   if (!list?.length) return
+  const cleared = chat(chatId)?.clearedSeq
   const page = await act('messages', { chatId, before: list[0].seq })
+  if (cleared !== chat(chatId)?.clearedSeq) return
   if (!Array.isArray(page)) return
   store.messages[chatId] = [...page.filter(m => !list.some(x => x.id === m.id)), ...store.messages[chatId]]
   store.more[chatId] = page.length >= 60
@@ -157,7 +163,9 @@ export async function jump(hit) {
   select(hit.chatId)
   const list = store.messages[hit.chatId]
   if (!list?.length || list[0].seq > hit.seq) {
+    const cleared = chat(hit.chatId)?.clearedSeq
     const out = await act('since', { chatId: hit.chatId, before: hit.seq })
+    if (cleared !== chat(hit.chatId)?.clearedSeq) return
     if (!Array.isArray(out)) return
     store.messages[hit.chatId] = out
     store.more[hit.chatId] = true
@@ -230,6 +238,12 @@ export function draft(chatId, text) {
 }
 
 function applyState(state) {
+  for (const c of state.chats) {
+    if (!c.clearedSeq || c.clearedSeq === chat(c.id)?.clearedSeq) continue
+    if (store.messages[c.id]) store.messages[c.id] = store.messages[c.id].filter(m => m.seq > c.clearedSeq)
+    delete store.more[c.id]
+    delete store.reply[c.id]
+  }
   store.state = state
   for (const id of Object.keys(store.notes)) if (!state.tasks.some(t => t.id === id && t.status !== 'done')) setNotes(id, [])
   const running = new Set(state.runs.filter(r => r.status === 'running').map(r => r.id))
@@ -274,7 +288,11 @@ function sync(data) {
 }
 
 export function start() {
-  const go = () => connect(onEvent, sync, online => { set({ online }); if (!online) checkBond() }).then(() => set({ lost: null }), e => { set({ lost: { retry: go }, online: false, ready: false, why: e.message }); checkBond() })
+  const go = () => connect(onEvent, sync, online => { set({ online }); if (!online) checkBond() }).then(() => {
+    set({ lost: null })
+    // 带着语音助手的话，先看一眼这台机器能不能用，话筒按钮上的提示要用。
+    if (store.voice) call('voice').then(s => { if (s) { store.voiceStat = s; changed() } }).catch(() => {})
+  }, e => { set({ lost: { retry: go }, online: false, ready: false, why: e.message }); checkBond() })
   go()
   document.addEventListener('visibilitychange', markRead)
   // 正用着电脑时告诉应用一声，做完的事就不再让手机响。

@@ -34,20 +34,21 @@ const (
 
 // Chat 是一个群或一个私聊。
 type Chat struct {
-	ID       string    `json:"id"`
-	Kind     ChatKind  `json:"kind"`
-	Name     string    `json:"name"`
-	Members  []string  `json:"members"`
-	Leader   string    `json:"leader"`
-	Created  time.Time `json:"created"`
-	ReadSeq  int64     `json:"readSeq"` // 用户读到哪条
-	LastSeq  int64     `json:"lastSeq"`
-	LastAt   time.Time `json:"lastAt"`
-	Preview  string    `json:"preview"`
-	Parent   string    `json:"parent,omitempty"`   // 话题挂在哪个会话下面，成员跟着它
-	AutoName bool      `json:"autoName,omitempty"` // 名字还没定，用第一句话起
-	Folder   string    `json:"folder,omitempty"`
-	Pinned   time.Time `json:"pinned,omitzero"`
+	ID         string    `json:"id"`
+	Kind       ChatKind  `json:"kind"`
+	Name       string    `json:"name"`
+	Members    []string  `json:"members"`
+	Leader     string    `json:"leader"`
+	Created    time.Time `json:"created"`
+	ReadSeq    int64     `json:"readSeq"` // 用户读到哪条
+	ClearedSeq int64     `json:"clearedSeq,omitempty"`
+	LastSeq    int64     `json:"lastSeq"`
+	LastAt     time.Time `json:"lastAt"`
+	Preview    string    `json:"preview"`
+	Parent     string    `json:"parent,omitempty"`   // 话题挂在哪个会话下面，成员跟着它
+	AutoName   bool      `json:"autoName,omitempty"` // 名字还没定，用第一句话起
+	Folder     string    `json:"folder,omitempty"`
+	Pinned     time.Time `json:"pinned,omitzero"`
 }
 
 // Folder 是侧栏里的文件夹。

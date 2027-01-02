@@ -14,10 +14,10 @@ var Allowed = set(
 var Denied = set(
 	"allowAlways", "removeAllow", "saveSettings", "pairPhone", "stopPairing", "phones", "removePhone", "stayAwake", "savePush", "dropPush", "testPush", "here",
 	"createBot", "updateBot", "deleteBot", "inspectBot", "importBot", "exportBot", "templates", "saveBotFile", "saveCommon",
-	"saveGroup", "deleteGroup", "deleteChat", "saveFolder", "deleteFolder",
+	"saveGroup", "deleteGroup", "deleteChat", "clearGroupHistory", "saveFolder", "deleteFolder",
 	"saveSkill", "deleteSkill", "shareSkill", "setLook", "tidy", "undoTidy",
 	"accounts", "saveAccount", "useAccount", "deleteAccount", "login", "loginCode", "cancelLogin",
-	"listen", "hush", "openFile", "launchWork", "pickDirectory", "reveal",
+	"listen", "hush", "voice", "openFile", "launchWork", "pickDirectory", "reveal",
 )
 
 func set(names ...string) map[string]bool {

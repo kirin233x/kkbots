@@ -11,6 +11,15 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
+async function replyAtBottom(p, side = 'mine') {
+  return p.locator('.turn.' + side).last().evaluate(row => {
+    const tools = row.querySelector('.turn-tools')
+    const content = tools.previousElementSibling.getBoundingClientRect()
+    const button = tools.querySelector('.reply-to').getBoundingClientRect()
+    return button.top >= content.bottom && Math.abs(row.getBoundingClientRect().right - tools.getBoundingClientRect().right) < 1
+  })
+}
+
 const tests = {
   // 各种卡片：重试、选项、拒绝附言、通识
   async cards({ p, send, idle, ok }) {
@@ -111,9 +120,8 @@ const tests = {
     await p.click('.card button:has-text("到此为止")')
     await idle()
     await send('@开发 来个慢活')
-    await p.waitForSelector('.busy-one')
-    await p.waitForTimeout(900)
-    ok('活动提示', /正在执行命令/.test(await p.locator('.busy-one .doing').innerText()))
+    await p.waitForSelector('.busy-one:has-text("正在执行命令")')
+    ok('具体活动可点开', await p.locator('.busy-one').first().isEnabled())
     await p.reload()
     await p.waitForSelector('.busy-one')
     ok('刷新后仍在进行', true)
@@ -564,17 +572,24 @@ const tests = {
     await p.keyboard.press('Control+,')
     await p.click('.preferences nav button:has-text("额度与账号")')
     await p.waitForSelector('.bar.low')
-    ok('看得到用了多少、什么时候恢复', (await p.locator('.provider').first().innerText()).replace(/\s+/g, '').includes('86%2小时后恢复'))
-    ok('每个 bot 用了多少', (await p.locator('.spent').innerText()).includes('开发'))
-    const first = p.locator('.provider').first()
+    const first = p.locator('.quota').first()
+    const seen = (await first.innerText()).replace(/\s+/g, '')
+    ok('最紧的窗口用大字，写明用了多少、什么时候恢复', seen.includes('86%') && seen.includes('5小时额度快用完了，2小时后恢复'))
+    ok('别的窗口排成行', seen.includes('本周') && seen.includes('43%'))
+    ok('套餐和账号看得到', seen.includes('max') && seen.includes('me@example.com'))
+    ok('每个 bot 用了多少，条子按用得最多的那个比长短', (await p.locator('.spent').innerText()).includes('开发') && (await p.locator('.spent .share i').count()) === 1)
+    await p.click('.preferences .refresh')
+    ok('重新查时原来的数留着，只是变淡', (await p.locator('.quota.busy').first().innerText()).includes('86%') && (await p.locator('.refresh.spin').count()) === 1)
+    await p.waitForFunction(() => !document.querySelector('.refresh.spin'))
+    ok('查完还是那个数', (await p.locator('.quota-hero > b').first().innerText()) === '86%')
     await first.locator('.add-login').click()
     await p.keyboard.type('公司')
     await p.keyboard.press('Enter')
     await p.waitForSelector('.signing a')
     ok('正在登录，给备用链接', (await p.locator('.signing a').getAttribute('href')).startsWith('https://example.com/login'))
     await first.locator('[role=radio]:has-text("work@example.com")').click()
-    await p.waitForSelector('.provider >> nth=0 >> [role=radio][aria-checked="true"]:has-text("公司")')
-    await p.waitForFunction(() => document.querySelector('.meter b').innerText === '12%')
+    await p.waitForSelector('.quota >> nth=0 >> [role=radio][aria-checked="true"]:has-text("公司")')
+    await p.waitForFunction(() => document.querySelector('.quota-hero > b').innerText === '12%')
     ok('登录后能换，额度跟着变', true)
     await first.locator('.login .tool').click()
     await p.click('.menu.floating button:has-text("删除")')
@@ -583,12 +598,12 @@ const tests = {
     await p.waitForSelector('.toast.error')
     ok('正在用的不能删', (await p.locator('.toast.error').innerText()).includes('先换成别的'))
     await first.locator('[role=radio]').first().click()
-    await p.waitForFunction(() => document.querySelector('.meter b').innerText === '86%')
+    await p.waitForFunction(() => document.querySelector('.quota-hero > b').innerText === '86%')
     await first.locator('.login .tool').click()
     await p.click('.menu.floating button:has-text("删除")')
     await p.waitForTimeout(300)
     await p.click('.modal.small button.danger')
-    await p.waitForFunction(() => document.querySelector('.provider').querySelectorAll('[role=radio]').length === 1)
+    await p.waitForFunction(() => document.querySelector('.quota').querySelectorAll('[role=radio]').length === 1)
     await p.keyboard.press('Escape')
     await p.waitForSelector('.quota-tag.low')
     ok('快用完了顶栏有提醒', true)
@@ -733,6 +748,24 @@ const tests = {
     ok('能找回是在哪发的', (await p.locator('[data-found]').innerText()).includes('原始数据在这里'))
   },
   // 回复某一条：带原话，没点名就找那条的作者，只带选中的，能取消
+  async replyLayout({ p, send, idle, ok }) {
+    await send('很长的消息'.repeat(45))
+    await idle()
+    ok('多行气泡的引用按钮在右下方', await replyAtBottom(p))
+    await p.locator('.composer textarea').hover()
+    const quoteButton = p.locator('.mine .reply-to').last()
+    ok('引用使用气泡箭头图标', await quoteButton.getAttribute('aria-label') === '引用' && await quoteButton.locator('svg path').count() === 1)
+    await p.waitForFunction(() => getComputedStyle(document.querySelector('.mine .turn-tools')).opacity === '0')
+    await p.locator('.turn.mine').last().hover()
+    await quoteButton.hover()
+    await p.waitForFunction(() => getComputedStyle(document.querySelector('.mine .turn-tools')).opacity === '1')
+    ok('悬停显示时间与消息操作', await p.locator('.mine .turn-tools time').last().innerText() === '刚刚' && await p.locator('.mine .turn-tools .copy-icon').count() === 1)
+    await p.locator('.mine .edit-message').last().click()
+    ok('重新编辑不自动发送', (await p.inputValue('.composer textarea')).startsWith('很长的消息'))
+    ok('引用悬停时没有色块', await quoteButton.evaluate(el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'))
+    await p.locator('.mine .reply-to').last().click()
+    await p.waitForSelector('.replying')
+  },
   async reply({ p, send, idle, ok }) {
     await send('@助理 你好')
     await idle()
@@ -740,6 +773,8 @@ const tests = {
     await last.hover()
     await last.locator('.reply-to').click()
     await p.waitForSelector('.replying')
+    ok('对端引用按钮在右下方', await replyAtBottom(p, 'theirs'))
+    ok('短消息的引用按钮在右下方', await replyAtBottom(p))
     ok('输入框上面显示回的是哪条', (await p.locator('.replying').innerText()).includes('回复助理') && await p.evaluate(() => document.activeElement.tagName === 'TEXTAREA'))
     await p.keyboard.press('Escape')
     await p.waitForSelector('.replying', { state: 'detached' })
@@ -815,6 +850,7 @@ const tests = {
     await send('@开发 看图')
     await idle()
     ok('发出去，bot 收到', (await p.locator('.turn.theirs').last().innerText()).includes('收到 3 个附件，其中 2 张图'))
+    ok('图文消息的引用按钮在右下方', await replyAtBottom(p))
     ok('消息里显示', (await p.locator('.mine .pic').count()) === 2 && (await p.locator('.mine .pack').count()) === 1 && (await p.locator('.tray').count()) === 0)
     await p.locator('.mine .pic').first().click()
     await p.waitForSelector('.modal.picture img')
@@ -836,6 +872,7 @@ const tests = {
     await p.locator('.composer textarea').press('Enter')
     await p.waitForTimeout(600)
     ok('大图缩小了再发', await p.locator('.mine .pic img').last().evaluate(async e => (await e.decode(), e.naturalWidth === 2400)))
+    ok('纯图片的引用按钮在右下方', await replyAtBottom(p))
     ok('不写字只发图', (await p.locator('.mine').last().locator('.bubble').count()) === 0 && (await p.locator('.mine').last().locator('.pic').count()) === 1)
     await idle()
   },
@@ -876,6 +913,25 @@ const tests = {
     ok('通过后合进来，窗口关掉', read('README.md').includes('开发改过') && read('demo-开发.md') !== null && (await p.locator('.card.pending').count()) === 0)
   },
   // 边做边追问、让主管盯着别人做的事
+  async groupActivity({ p, send, idle, ok }) {
+    await p.keyboard.press('Control+,')
+    await p.click('.preferences nav button:has-text("聊天")')
+    await p.click('[aria-label="展示思考过程"]')
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.preferences', { state: 'detached' })
+    await p.evaluate(() => {
+      window.sawPlaceholder = false
+      new MutationObserver(() => {
+        if (document.querySelector('.busy-row')) window.sawPlaceholder = true
+      }).observe(document.querySelector('.messages'), { childList: true, subtree: true })
+    })
+    await send('@开发 来个慢活')
+    await p.waitForSelector('.turn.theirs .md')
+    await send('@助理 你好')
+    await idle()
+    ok('关闭过程时群聊无占位行', !await p.evaluate(() => window.sawPlaceholder))
+    ok('两个成员的回复仍在', (await p.locator('.turn.theirs .md').count()) >= 2)
+  },
   async follow({ p, send, idle, ok }) {
     await send('@开发 来个慢活')
     await p.waitForSelector('.turn.theirs')
@@ -940,6 +996,34 @@ const tests = {
       ),
     )
   },
+  // 设置：占满窗口、分类能用键盘换页、每个页面都画得出来、窄窗口不挤
+  async settings({ p, idle, ok }) {
+    await p.keyboard.press('Control+,')
+    await p.waitForSelector('.preferences')
+    ok('设置占满窗口', await p.evaluate(() => { const r = document.querySelector('.preferences').getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight }))
+    ok('分类分成两组', (await p.locator('.preferences nav h3').allInnerTexts()).join() === '应用,服务')
+    ok('网页版的语音状态说清楚', (await p.locator('.preferences .set', { hasText: '语音输入' }).innerText()).includes('浏览器'))
+    for (const [page, mark] of [['聊天', '展示时间'], ['任务与权限', '放手程度'], ['额度与账号', 'Claude Code'], ['后端与数据', '数据目录'], ['通用', '外观']]) {
+      await p.click(`.preferences nav button:has-text("${page}")`)
+      await p.waitForSelector(`.preferences-page:has-text("${mark}")`)
+      ok(page + '画得出来，标题对得上', (await p.locator('.preferences-page .inset, .preferences-page .quota').count()) > 0 && (await p.locator('.preferences section > header h2').innerText()) === page)
+    }
+    await p.locator('.preferences nav button[aria-current]').focus()
+    await p.keyboard.press('ArrowDown')
+    await p.waitForTimeout(300)
+    ok('往下走一格到聊天，焦点跟着走', (await p.locator('.preferences section > header h2').innerText()) === '聊天' && (await p.evaluate(() => document.activeElement.textContent)) === '聊天')
+    await p.keyboard.press('ArrowUp')
+    await p.keyboard.press('ArrowUp')
+    await p.waitForTimeout(300)
+    ok('到头了绕回去', (await p.locator('.preferences section > header h2').innerText()) === '后端与数据')
+    await p.setViewportSize({ width: 780, height: 560 })
+    await p.waitForTimeout(500)
+    ok('窄窗口里内容不被挤出界', await p.evaluate(() => { const s = document.querySelector('.preferences .body > section'); return s.scrollWidth <= s.clientWidth + 1 }))
+    await p.setViewportSize({ width: 1180, height: 780 })
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.preferences', { state: 'detached' })
+    ok('Esc 关掉设置回到聊天', await p.locator('.composer textarea').isVisible())
+  },
   // 新建、改名、建群、解散、删除、设置、查找、侧栏
   async manage({ p, send, idle, ok }) {
     await p.click('button[aria-label="新建"]')
@@ -984,6 +1068,17 @@ const tests = {
     await p.click('.modal button.primary')
     await p.waitForTimeout(1000)
     ok('建群', (await p.locator('.top .title').innerText()).includes('评审小组') && (await p.locator('.hero .bot').count()) === 2)
+    await send('清空记录测试消息')
+    await idle()
+    const clear = p.locator('.panel button:has-text("清空聊天记录")')
+    await clear.click()
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.modal', { state: 'detached' })
+    ok('取消清空保留消息', (await p.locator('.messages').innerText()).includes('清空记录测试消息'))
+    await clear.click()
+    await p.click('.modal button.danger')
+    await p.waitForSelector('.hero')
+    ok('清空后群聊还在', await clear.isDisabled() && !(await p.locator('.messages').innerText()).includes('清空记录测试消息'))
     await p.click('.panel button:has-text("解散")')
     await p.waitForTimeout(400)
     await p.click('.modal button.danger')
@@ -1000,7 +1095,9 @@ const tests = {
     ok('删 bot', (await p.locator('.row-name:has-text("小测二")').count()) === 0 && (await p.locator('.modal').count()) === 0)
     await p.keyboard.press('Control+,')
     await p.waitForTimeout(500)
-    await p.click('.modal .segments button:has-text("深色")')
+    await p.click('.appearance.dark')
+    await p.waitForTimeout(400)
+    ok('外观三个小窗口都在', (await p.locator('.appearance').count()) === 3 && (await p.getAttribute('.appearance.dark', 'aria-checked')) === 'true')
     await p.waitForTimeout(400)
     ok('深色即时生效', (await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark')
     await p.click('.toggle')
@@ -1016,7 +1113,7 @@ const tests = {
     const off = (await p.getAttribute('.toggle', 'aria-checked')) === 'false'
     await p.click('.preferences nav button:has-text("任务与权限")')
     await p.waitForTimeout(200)
-    ok('设置存下', off && (await p.inputValue('.stepper input >> nth=1')) === '4')
+    ok('设置存下', off && (await p.inputValue('.stepper input >> nth=0')) === '4')
     await p.keyboard.press('Escape')
     await p.waitForTimeout(400)
     await p.keyboard.press('Control+k')

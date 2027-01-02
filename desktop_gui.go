@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"html"
 	"net/http"
@@ -95,6 +96,15 @@ func desktop() error {
 	}
 
 	note := &notifier{svc: notifications.New()}
+	// 换了数据目录的就是另一个实例（比如新版先开着试用，不影响正在干活的那个），不去叫醒原来那个。
+	// 锁文件拿它当名字，所以目录路径要换成一小段摘要，不能带斜杠。
+	unique := "com.kirin233x.kkbots"
+	if os.Getenv("KKBOTS_DATA") != "" {
+		if d, err := app.DataDir(); err == nil {
+			sum := sha256.Sum256([]byte(d))
+			unique += fmt.Sprintf(":%x", sum[:6])
+		}
+	}
 	wapp := application.New(application.Options{
 		Name:        "kkbots",
 		Description: "本机多 bot 群聊",
@@ -112,7 +122,7 @@ func desktop() error {
 		Services: []application.Service{application.NewService(note)},
 		Mac:      application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: false},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               "com.kirin233x.kkbots",
+			UniqueID:               unique,
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
 		},
 		OnShutdown: func() {
@@ -150,8 +160,13 @@ func desktop() error {
 	if t := a.Core.State().Settings.Theme; t == "dark" || t != "light" && systemDark() {
 		backdrop = application.NewRGB(12, 12, 13)
 	}
+	// 用的是别的数据目录时在标题上说明，免得和平时开着的那个弄混。
+	title := "kkbots"
+	if os.Getenv("KKBOTS_DATA") != "" {
+		title += " · 预览"
+	}
 	window = wapp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "kkbots", Width: 1180, Height: 800, MinWidth: 780, MinHeight: 520, URL: "/",
+		Title: title, Width: 1180, Height: 800, MinWidth: 780, MinHeight: 520, URL: "/",
 		BackgroundColour: backdrop,
 		Mac:              application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
 	})

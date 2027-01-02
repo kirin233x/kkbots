@@ -6,7 +6,7 @@ import { highlight } from './highlight.js'
 import { store } from './store.js'
 import { tint } from './shape.js'
 
-const inlineRe = /(`+)([\s\S]+?)\1|\*\*([^*]+?)\*\*|~~([^~]+?)~~|\*([^*\s][^*]*?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()，。；！？、"'「」]+)/g
+const inlineRe = /(`+)([\s\S]+?)\1|\*\*([^*]+?)\*\*|~~([^~]+?)~~|\*([^*\s][^*]*?)\*|\[([^\]]+)\]\(((?:https?|file):\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()，。；！？、"'「」]+)/g
 
 const link = (url, label) => html`<a href=${url} onClick=${e => { e.preventDefault(); openExternal(url) }}>${label}</a>`
 
@@ -44,8 +44,9 @@ function inline(text, names, fade) {
     else if (m[3] !== undefined) out.push(html`<strong>${inline(m[3], names, fade)}</strong>`)
     else if (m[4] !== undefined) out.push(html`<del>${inline(m[4], names, fade)}</del>`)
     else if (m[5] !== undefined) out.push(html`<em>${inline(m[5], names, fade)}</em>`)
-    else if (m[6] !== undefined) out.push(link(m[7], inline(m[6], names, fade)))
-    else out.push(link(m[8], m[8]))
+    else if (m[6] !== undefined) {
+      out.push(m[7].startsWith('file://') ? html`<span>${m[6]}</span>` : link(m[7], inline(m[6], names, fade)))
+    } else out.push(link(m[8], m[8]))
   }
   out.push(...mentions(text.slice(last), names, fade))
   return out

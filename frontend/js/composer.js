@@ -39,11 +39,13 @@ export function Composer({ c, busy }) {
   const talk = () => {
     if (ears.current) return ears.current.stop() // 等它把最后一点字报完
     const me = { chat: c.id, before: box.current.value.replace(/\s+$/, '') }
+    let told = false // 联网识别只提醒一次
     ears.current = me
     setMic({ level: 0 })
     me.stop = listen(c.id, h => {
       if (h.problem && ears.current === me) toast(h.problem)
       if (ears.current !== me) return
+      if (h.ready && h.online && !told) { told = true; toast('这次没有限定在本机识别，可能会联网', 'info') }
       if (h.text) update(me.before + (/[A-Za-z0-9]$/.test(me.before) ? ' ' : '') + h.text)
       if (h.done) { ears.current = null; setMic(null); box.current.focus() }
       else setMic(m => ({ ...m, ready: m?.ready || h.ready || !!h.text, level: h.level ?? m?.level ?? 0 }))
@@ -188,7 +190,7 @@ export function Composer({ c, busy }) {
         onKeyUp=${e => (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && refresh()}
         onClick=${refresh} onBlur=${() => { asked.current++; setPopup(null) }} onScroll=${e => { under.current.scrollTop = e.target.scrollTop }}></textarea></div>
       <${Presence} ms=${180}>${busy && ready && html`<button class="halt" title="全部停止（⌘.）" aria-label="停止" onClick=${() => act('stop', { chatId: c.id })}><i></i></button>`}</${Presence}>
-      ${canListen() && html`<button class=${'tool mic' + (mic ? ' on' : '')} style=${mic ? `--level:${mic.level}` : ''} data-tip=${mic ? '不听了（Esc）' : '说话'} aria-label=${mic ? '停止语音输入' : '语音输入'} aria-pressed=${!!mic} onMouseDown=${e => e.preventDefault()} onClick=${talk}><${Icon} name="mic" size=${18}/></button>`}
+      ${canListen() && html`<button class=${'tool mic' + (mic ? ' on' : '')} style=${mic ? `--level:${mic.level}` : ''} data-tip=${mic ? '不听了（Esc）' : store.voiceStat && !store.voiceStat.mic ? '语音输入（没找到麦克风）' : '说话'} aria-label=${mic ? '停止语音输入' : '语音输入'} aria-pressed=${!!mic} onMouseDown=${e => e.preventDefault()} onClick=${talk}><${Icon} name="mic" size=${18}/></button>`}
       <button class=${'go ' + mode} title=${mode === 'stop' ? '全部停止（⌘.）' : '发送（Enter）'} aria-label=${mode === 'stop' ? '停止' : '发送'}
         disabled=${mode === 'idle' || mode === 'send' && loading} onClick=${() => mode === 'stop' ? act('stop', { chatId: c.id }) : send()}>
         <${Icon} name="up"/><i></i>

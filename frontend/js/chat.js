@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef, useLayoutEffect, Component } from '../vendor/preact-htm.js'
-import { store, set, act, bot, chat, name, jump, loadEarlier, replyTo, select } from './store.js'
+import { store, set, act, bot, chat, name, jump, loadEarlier, replyTo, select, draft } from './store.js'
 import { Icon, time, CopyButton } from './ui.js'
 import { Markdown, mentions } from './markdown.js'
 import { Card } from './cards.js'
@@ -11,7 +11,7 @@ import { brainText, useCatalog } from './brain.js'
 import { Files, addFiles } from './files.js'
 import { QuotaTag } from './accounts.js'
 import { goBack } from './phone.js'
-import { StateTag, dispatchOf, plain, taskState } from './status.js'
+import { StateTag, dispatchOf, doing, taskState } from './status.js'
 
 function Header({ c }) {
   const open = store.state.tasks.filter(t => t.chatId === c.id && !['done', 'dropped'].includes(taskState(t).key)).length
@@ -117,6 +117,7 @@ class Turn extends Component {
 const Notice = ({ m, isNew }) => html`<div class=${'notice' + (isNew ? ' new' : '')} id=${m.id}>${m.text}</div>`
 
 function Mine({ m, names, isNew }) {
+  const filesOnly = !m.text && m.files?.length > 0
   const el = useRef()
   // 从输入框里飞出来。
   useLayoutEffect(() => {
@@ -132,14 +133,43 @@ function Mine({ m, names, isNew }) {
   }, [])
   return html`<div class=${'turn mine' + (isNew && !store.launch ? ' new' : '')} id=${m.id}>
     ${m.quote && html`<button class="quote" title=${m.quote} aria-label=${`回复的是：${m.quote}。跳到那条`} onClick=${() => { const x = store.messages[m.chatId]?.find(y => y.id === m.replyTo); if (x) jump(x) }}><span>${m.quote}</span></button>`}
-    <${ReplyButton} m=${m}/>
     <${Files} list=${m.files}/>
-    ${(m.text || !m.files?.length) && html`<div class="bubble" ref=${el} title=${store.display.time ? time(m.created) : undefined}><${Markdown} text=${m.text} names=${names}/></div>`}
+    ${!filesOnly && html`<div class="bubble" ref=${el}><${Markdown} text=${m.text} names=${names}/></div>`}
+    <${MessageTools} m=${m}/>
   </div>`
 }
 
-// ReplyButton 鼠标移上来才出现。按下时不抢焦点，选中的文字还在。
-const ReplyButton = ({ m }) => html`<button class="reply-to" aria-label="回复这条" data-tip="回复这条" onMouseDown=${e => e.preventDefault()} onClick=${() => replyTo(m)}><${Icon} name="reply" size=${15}/></button>`
+// 所有消息共用一个时钟，避免长会话为每条消息启动定时器。
+const clocks = new Set()
+let minuteTimer
+function MessageTime({ created }) {
+  const [, refresh] = useState(0)
+  useEffect(() => {
+    clocks.add(refresh)
+    if (clocks.size === 1) minuteTimer = setInterval(() => clocks.forEach(fn => fn(Date.now())), 60000)
+    return () => { clocks.delete(refresh); if (!clocks.size) clearInterval(minuteTimer) }
+  }, [])
+  const minutes = Math.floor((Date.now() - new Date(created)) / 60000)
+  const label = minutes < 1 ? '刚刚' : minutes < 60 ? minutes + ' 分钟前' : minutes < 1440 ? Math.floor(minutes / 60) + ' 小时前' : time(created)
+  return html`<time dateTime=${created} title=${new Date(created).toLocaleString()}>${label}</time>`
+}
+
+function MessageTools({ m, last }) {
+  if (m.live) return null
+  const mine = m.sender === 'user'
+  const fill = () => {
+    const previous = draft(m.chatId)
+    const detail = previous ? previous + '\n' + m.text : m.text
+    window.dispatchEvent(new CustomEvent('kkbots:fill', { detail }))
+  }
+  return html`<div class="turn-tools" role="group" aria-label="消息操作">
+    ${store.display.time && html`<${MessageTime} created=${m.created}/>`}
+    ${last && !m.card && m.runId && html`<${LogButton} runId=${m.runId}/>`}
+    <button class="reply-to" aria-label="引用" data-tip="引用" onMouseDown=${e => e.preventDefault()} onClick=${() => replyTo(m)}><${Icon} name="replyBubble" size=${17}/></button>
+    ${mine && m.text && html`<button class="edit-message" aria-label="填回输入框重新编辑" data-tip="填回输入框重新编辑" onClick=${fill}><${Icon} name="pencil" size=${16}/></button>`}
+    ${m.text && (mine || (last && !m.card)) && html`<${CopyButton} text=${m.text} label=${mine ? '复制消息' : '复制回复'}/>`}
+  </div>`
+}
 
 // Dispatch 是分工单：把连着派出去的几件事合成一张，状态跟着任务实时变。点一行去看那件事。
 function Dispatch({ items, head, isNew, chatId }) {
@@ -194,13 +224,11 @@ function Theirs({ m, head, names, isNew, near, last, quote }) {
   return html`<div class=${'turn theirs' + (head ? ' head' : '') + (isNew ? ' new' : '') + (m.live ? ' live' : '')} id=${m.id} aria-busy=${!!m.live}>
     <div class="face">${head && html`<${Avatar} id=${m.sender} size=${28} mood=${asking ? 'wait' : m.live ? moodOf(m.sender, m.chatId) : 'idle'} live=${!!m.live || asking}/>`}</div>
     <div class="say">
-      ${!m.live && html`<${ReplyButton} m=${m}/>`}
-      ${head && html`<div class="who"><b>${name(m.sender)}</b>${store.display.time && html`<time>${time(m.created)}</time>`}</div>`}
+      ${head && html`<div class="who"><b>${name(m.sender)}</b></div>`}
       ${quote && html`<${Quote} m=${quote}/>`}
       ${m.card ? html`<${Card} m=${m} inChat=${true} near=${near}/>` : html`<${Stream} text=${text} live=${!!m.live} names=${names} fromStart=${isNew}/>`}
       ${m.files && html`<${Files} list=${m.files}/>`}
-      ${last && !m.card && html`<div class="turn-tools"><${CopyButton} text=${m.text} label="复制回复"/>
-        ${m.runId && html`<${LogButton} runId=${m.runId}/>`}</div>`}
+      <${MessageTools} m=${m} last=${last}/>
     </div>
   </div>`
 }
@@ -208,7 +236,14 @@ function Theirs({ m, head, names, isNew, near, last, quote }) {
 // Busy 是聊天最下面那一行：谁在忙、在做什么。还没开口的只在这里，不占聊天的位置。
 function Busy({ c, runs }) {
   const by = new Map()
-  for (const r of runs) by.set(r.botId, [...by.get(r.botId) || [], r])
+  // 群聊只显示可查看的具体活动。先过滤，避免追问时的占位状态盖掉手上的工作。
+  for (const r of runs) {
+    if (c.kind === 'group') {
+      const activity = doing(r)
+      if (r.status !== 'running' || !activity || activity === '在想' || activity === '在看你的消息') continue
+    }
+    by.set(r.botId, [...by.get(r.botId) || [], r])
+  }
   const list = [...by].map(([id, mine]) => {
     // 抽空回话的时候先显示在看消息，回完了再显示手上的活。
     const side = mine.find(r => r.kind === 'aside')
@@ -217,9 +252,10 @@ function Busy({ c, runs }) {
     const more = !side && run.status === 'running' && !run.taskId && mine.some(r => r !== run && !r.taskId)
     if (s?.msgId && !s.activity && !more) return null // 正在聊天里说话，看得见
     const mood = moodOf(id, c.id)
-    const now = store.display.process && plain(s?.activity || run.activity)
+    const now = doing(run)
     const task = run.taskId && store.state.tasks.find(t => t.id === run.taskId)
     const text = mood === 'wait' ? '等你点头'
+      : c.kind === 'group' ? now
       : side ? '在看你的消息' : run.status !== 'running' ? '排队中'
       : more ? (mine.some(r => r.asks && r.kind === 'chat') ? '做完手上这一步，就加上你刚说的' : '新消息收到了，做完这一步就看')
       : now || (run.greet && !spoke(c.id, run.id) ? '在看你的消息' : '在想')

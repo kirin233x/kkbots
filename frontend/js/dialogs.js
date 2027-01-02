@@ -1,10 +1,9 @@
 // 各种弹窗。
 import { html, useState, useEffect, useRef } from '../vendor/preact-htm.js'
 import { store, set, act, bot, chat, chatName, name, topicsOf, ordered, select, toast, jump } from './store.js'
-import { Icon, Modal, Segments, Stepper, Toggle, confirm, time, useForm } from './ui.js'
+import { Icon, Modal, Segments, confirm, time, useForm } from './ui.js'
 import { Avatar, Cluster } from './shape.js'
 import { openMenu } from './menu.js'
-import { Accounts } from './accounts.js'
 import { Glide, Presence } from './motion.js'
 import { Looks } from './create.js'
 import { Brain, Folder } from './brain.js'
@@ -12,10 +11,10 @@ import { Changes } from './changes.js'
 import { Picture } from './files.js'
 import { Peek, Works } from './works.js'
 import { PhoneSettings } from './phone.js'
-import { Phones } from './phones.js'
 import { RoutineEditor } from './routines.js'
 import { Skills } from './skills.js'
 import { Upkeep } from './memory.js'
+import { Settings } from './settings.js'
 
 const close = () => set({ modal: null })
 
@@ -102,55 +101,6 @@ function GroupEditor({ id }) {
     })}</div>
     <div class="rows"><div class="set"><span>谁牵头</span>${members.length ? html`<${Segments} label="谁牵头" value=${lead} onChange=${setLeader} options=${members.map(m => [m, bot(m)?.name])}/>` : html`<span class="muted">先点上面，把成员叫进来</span>`}</div></div>
     <p class="muted">没有 @ 谁的消息由牵头的回答，大一点的事由它拆开派出去。</p>
-  </${Modal}>`
-}
-
-// 设置改了就存，没有保存按钮。
-function Settings({ page: first }) {
-  const s = store.state.settings
-  const put = patch => act('saveSettings', { settings: { ...store.state.settings, ...patch } })
-  const line = key => ({ defaultValue: s[key], onBlur: e => e.target.value !== s[key] && put({ [key]: e.target.value }), onKeyDown: e => e.key === 'Enter' && e.target.blur() })
-  const pages = [['通用', 'gear'], ['聊天', 'group'], ['任务与权限', 'tasks'], ['额度与账号', 'meter'], store.phones && ['手机', 'phone'], ['后端与数据', 'inbox']].filter(Boolean)
-  const [page, selectPage] = useState(first || '通用')
-  return html`<${Modal} title="设置" onClose=${close} size="preferences" bare>
-    <nav aria-label="设置分类">
-      <h2>设置</h2>
-      ${pages.map(([label, icon]) => html`<button key=${label} aria-current=${page === label ? 'page' : undefined}
-        onClick=${() => selectPage(label)}><${Icon} name=${icon} size=${18}/>${label}</button>`)}
-    </nav>
-    <section>
-      <header><h2>${page}</h2><button class="tool" onClick=${close} aria-label="关闭"><${Icon} name="close"/></button></header>
-      <div class="preferences-page" key=${page}>
-        ${page === '通用' && html`<div class="rows">
-          <label class="set"><span>怎么称呼你</span><input class="bare" ...${line('userName')}/></label>
-          <div class="set"><span>外观</span><${Segments} label="外观" value=${s.theme || 'system'} onChange=${theme => put({ theme })} options=${[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']]}/></div>
-          <div class="set"><span>系统通知<small>要你决定、做完了、出错了</small></span><${Toggle} label="系统通知" on=${s.notify} onChange=${notify => put({ notify })}/></div>
-        </div>`}
-        ${page === '聊天' && html`<div class="rows">
-          <h3 class="display-title">展示</h3>
-          ${[['time','展示时间'], ['copy','展示复制按钮'], ['process','展示思考过程']].map(([key,label]) => html`<div class="set" key=${key}>
-            <span>${label}</span><${Toggle} label=${label} on=${store.display[key]} onChange=${v => set({ display: { ...store.display, [key]: v } })}/>
-          </div>`)}
-        </div>`}
-        ${page === '任务与权限' && html`<div class="rows">
-          <div class="set"><span>放手程度<small>${s.permissionMode === 'auto' ? '后端判断能不能直接做，拿不准的问你' : '都直接做；删外部文件、推送、sudo、外发密钥仍要你点头'}</small></span><${Segments} label="放手程度" value=${s.permissionMode} onChange=${permissionMode => put({ permissionMode })} options=${[['auto', '自动判断'], ['all', '直接做']]}/></div>
-          <div class="set"><span>代码任务用独立副本<small>${s.noCopy ? '直接改你的目录，同一个目录的任务要排队' : '通过后才合进你的目录，几个任务能同时做'}</small></span><${Toggle} label="代码任务用独立副本" on=${!s.noCopy} onChange=${on => put({ noCopy: !on })}/></div>
-          <div class="set"><span>每件都等我点头<small>${s.careful ? '改动、定时都等你同意，出错也先问你' : '现在是直接做完告诉你，每件都能退回，搞不定才找你'}</small></span><${Toggle} label="每件都等我点头" on=${s.careful} onChange=${careful => put({ careful })}/></div>
-          <div class="set"><span>每晚整理记忆<small>夜里闲下来时，每个 bot 用自己的模型整理一遍，会花一点额度</small></span><${Toggle} label="每晚整理记忆" on=${!s.noUpkeep} onChange=${on => put({ noUpkeep: !on })}/></div>
-          ${store.state.allows?.length > 0 && html`<div class="set allows"><span>总是允许的<small>收回以后又会问你</small></span><div>${store.state.allows.map(a => html`<p key=${a.id}><span title=${a.dir}>在 ${a.dir.split(/[\\/]/).pop()} 里${a.text}</span><button class="quiet" onClick=${() => act('removeAllow', { id: a.id })}>收回</button></p>`)}</div></div>`}
-          <div class="set"><span>互相点名上限<small>到了就停下来问你</small></span><${Stepper} label="互相点名上限" value=${s.chainLimit} max=${100} onChange=${chainLimit => put({ chainLimit })}/></div>
-          <div class="set"><span>同时进行的任务</span><${Stepper} label="同时进行的任务" value=${s.concurrency} max=${10} onChange=${concurrency => put({ concurrency })}/></div>
-          <div class="set"><span>单个任务时限<small>分钟</small></span><${Stepper} label="单个任务时限" value=${s.timeoutMinutes} max=${600} step=${5} onChange=${timeoutMinutes => put({ timeoutMinutes })}/></div>
-        </div>`}
-        ${page === '额度与账号' && html`<${Accounts}/>`}
-        ${page === '手机' && html`<${Phones}/>`}
-        ${page === '后端与数据' && html`<div class="rows">
-          ${store.state.backends.map(b => html`<label class="set" key=${b.id}><span>${b.name}<small>${b.found ? '已找到' : '本机没找到'}</small></span><input class="bare" placeholder="自动查找" aria-label=${b.name + ' 路径'} defaultValue=${s.paths?.[b.id] || ''}
-            onBlur=${e => { const v = e.target.value.trim(); if (v !== (s.paths?.[b.id] || '')) { delete store.catalogs[b.id]; put({ paths: { ...s.paths, [b.id]: v } }) } }} onKeyDown=${e => e.key === 'Enter' && e.target.blur()}/></label>`)}
-        </div>
-        <p class="faint">数据在 <span class="path">${store.state.dataDir}</span>${store.host ? html`　<button class="link" onClick=${() => act('reveal', {})}>打开</button>` : ''}<br/>网关地址和密钥从环境变量读取，应用不保存。</p>`}
-      </div>
-    </section>
   </${Modal}>`
 }
 

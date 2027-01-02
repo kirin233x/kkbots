@@ -123,3 +123,37 @@ func TestFolders(t *testing.T) {
 		t.Fatal("删文件夹不能删会话")
 	}
 }
+
+func TestClearGroupHistory(t *testing.T) {
+	h := setup(t, nil)
+	g := h.group()
+	topic, err := h.c.NewChat(g.ID)
+	must(t, err)
+	must(t, h.c.Send(topic, "@开发 保留话题"))
+	must(t, h.c.Send(g.ID, "@开发 清掉这条"))
+	h.idle()
+	last := h.chat(g.ID).LastSeq
+	if h.c.ClearGroupHistory(g.ID, last-1) == nil {
+		t.Fatal("不能删掉未确认的新消息")
+	}
+	must(t, h.c.ClearGroupHistory(g.ID, last))
+	ch := h.chat(g.ID)
+	if ch == nil || ch.LastSeq != 0 || ch.ReadSeq != 0 || ch.Preview != "" || ch.ClearedSeq != last || len(ch.Members) != len(g.Members) {
+		t.Fatal(ch)
+	}
+	msgs, err := h.c.Messages(g.ID, 0)
+	must(t, err)
+	if len(msgs) != 0 {
+		t.Fatal(msgs)
+	}
+	other, err := h.c.Messages(topic, 0)
+	must(t, err)
+	if len(other) == 0 {
+		t.Fatal("误删话题")
+	}
+	must(t, h.c.Send(g.ID, "@开发 继续聊"))
+	h.idle()
+	if h.chat(g.ID).LastSeq <= last {
+		t.Fatal("清空后不能继续聊天")
+	}
+}

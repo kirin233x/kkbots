@@ -3,6 +3,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -75,12 +76,20 @@ func (u *UI) call(method string, in request) (any, error) {
 	case "state":
 		return map[string]any{"state": c.State(), "streams": c.Streams(), "host": u.Host != nil, "voice": u.Voice.Ready(), "phone": u.Phone, "phones": u.Phones != nil}, nil
 	case "listen":
+		if !u.Voice.Ready() {
+			return nil, errors.New("这台机器上不能语音输入")
+		}
 		return nil, u.Voice.Start(c.Names(in.ChatID))
 	case "hush":
 		if u.Voice != nil {
 			u.Voice.Stop()
 		}
 		return nil, nil
+	case "voice":
+		if u.Voice == nil {
+			return voice.Status{}, nil
+		}
+		return u.Voice.Check(context.Background())
 	case "messages":
 		return c.Messages(in.ChatID, in.Before)
 	case "search":
@@ -157,6 +166,8 @@ func (u *UI) call(method string, in request) (any, error) {
 		return map[string]string{"id": id}, err
 	case "renameChat":
 		return nil, c.RenameChat(in.ChatID, in.Name)
+	case "clearGroupHistory":
+		return nil, c.ClearGroupHistory(in.ChatID, in.Before)
 	case "deleteChat":
 		return nil, c.DeleteChat(in.ChatID)
 	case "pinChat":

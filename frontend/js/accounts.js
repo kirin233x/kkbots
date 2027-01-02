@@ -1,14 +1,16 @@
-// 额度、用量和多账号。
+// 额度、用量和多账号。设置里的一页。
 import { html, useState, useEffect } from '../vendor/preact-htm.js'
-import { openExternal } from './api.js'
-import { store, set, act, bot, toast } from './store.js'
+import { call, openExternal } from './api.js'
+import { store, set, act, bot, useStore, changed } from './store.js'
 import { Icon, ask, confirm } from './ui.js'
 import { Avatar } from './shape.js'
 import { openMenu } from './menu.js'
 
 const gone = t => !t || t.startsWith('0001')
+const clock = t => new Date(t).toTimeString().slice(0, 5)
+const whole = t => new Date(t).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-// left 说还要多久恢复。
+// 还要多久恢复。
 function left(t) {
   const m = Math.round((new Date(t) - Date.now()) / 60000)
   if (m <= 0) return '马上恢复'
@@ -22,7 +24,30 @@ const many = n => n >= 1e8 ? (n / 1e8).toFixed(1) + ' 亿' : n >= 1e4 ? (n / 1e4
 // 过了恢复时间的那段按用了零算。
 const live = w => !gone(w.resets) && new Date(w.resets) < Date.now() ? { ...w, used: 0, resets: '' } : w
 
+// 用到八成提醒，九成五算用完。颜色和文字一起变，不只靠颜色。
 const level = used => used >= 95 ? 'out' : used >= 80 ? 'low' : ''
+const worry = used => used >= 95 ? '已经用完' : used >= 80 ? '快用完了' : ''
+
+const metered = () => store.state.backends.filter(b => b.found && b.metered)
+
+// 查额度这件事的界面状态：在不在查、上次什么时候查的。页头的按钮和页面共用。
+const ui = { busy: false, at: 0 }
+export async function refreshQuota() {
+  if (ui.busy) return
+  ui.busy = true
+  changed()
+  await Promise.all(metered().map(b => act('quota', { id: b.id, yes: true })))
+  ui.at = Date.now()
+  ui.busy = false
+  changed()
+}
+
+// QuotaTools 是页头上的「刷新」和上次查的时间。
+export function QuotaTools() {
+  useStore()
+  return html`<button class=${'quiet refresh' + (ui.busy ? ' spin' : '')} disabled=${ui.busy} aria-label="重新查额度" data-tip="重新查" onClick=${refreshQuota}>
+    <${Icon} name="fresh" size=${15}/><span>${ui.busy ? '正在查…' : ui.at ? `更新于 ${clock(ui.at)}` : '刷新'}</span></button>`
+}
 
 // QuotaTag 平时不出现，快用完了才在顶栏提醒。
 export function QuotaTag({ ids }) {
@@ -34,11 +59,21 @@ export function QuotaTag({ ids }) {
     onClick=${() => set({ modal: { type: 'settings', page: '额度与账号' } })}>${worst.name}额度 ${Math.round(worst.used)}%</button>`
 }
 
+// 一根细条。底色和填充是同一种颜色的深浅，整根都看得出紧不紧张。
 function Meter({ w: raw }) {
   const w = live(raw), used = Math.round(w.used)
-  return html`<div class="meter"><span>${w.name}</span>
-    <div class=${'bar ' + level(w.used)} role="progressbar" aria-label=${w.name + '已用'} aria-valuenow=${used} aria-valuemin="0" aria-valuemax="100"><i style=${`width:${Math.max(used, 1)}%`}></i></div>
-    <b>${used}%</b><small>${gone(w.resets) ? '' : left(w.resets)}</small></div>`
+  return html`<div class="meter"><div class=${'bar ' + level(w.used)} role="progressbar" aria-label=${w.name + '已用'} aria-valuenow=${used} aria-valuemin="0" aria-valuemax="100"><i style=${`width:${Math.max(used, 1)}%`}></i></div></div>`
+}
+
+// 最紧的那个窗口：大数字，下面一根条，再说什么时候恢复。
+function Hero({ w: raw }) {
+  const w = live(raw), used = Math.round(w.used)
+  return html`<div class="quota-hero">
+      <b>${used}<small>%</small></b>
+      <div class="quota-tale"><span>${w.name}额度</span>
+        <small class=${level(w.used)} title=${gone(w.resets) ? '' : whole(w.resets)}>${worry(w.used) ? worry(w.used) + '，' : ''}${gone(w.resets) ? '' : left(w.resets)}</small></div>
+    </div>
+    <div class="quota-big"><${Meter} w=${w}/></div>`
 }
 
 function SigningIn({ b, id, login }) {
@@ -69,46 +104,77 @@ function Logins({ b }) {
     { text: '改名', run: async () => { const label = await ask('给账号改名', '叫什么', a.name); if (label && await act('saveAccount', { id: a.id, backend: b.id, name: label })) reload() } },
     { text: '删除', danger: true, run: async () => { if (await confirm('删除账号', `删除「${a.name}」？会退出这个账号的登录。聊天记录不受影响。`, '删除', true) && await act('deleteAccount', { id: a.id })) reload() } },
   ]
-  if (!list) return html`<p class="faint">正在看登录的是谁…</p>`
-  return html`<div class="logins" role="radiogroup" aria-label=${b.name + ' 账号'}>
-    ${list.map(a => {
-      const l = logins[b.id + '/' + a.id]
-      return html`<div key=${a.id} class="login"><div class="login-head">
-        <button role="radio" aria-checked=${a.active} disabled=${!a.active && !a.who} onClick=${() => use(a)}><i></i><span>${a.name}<small>${a.problem || a.who || (l && !l.done ? '正在登录' : '还没登录')}</small></span></button>
-        ${!a.who && !(l && !l.done) && html`<button class="quiet" onClick=${() => sign(a)}>登录</button>`}
-        ${a.id && html`<button class="tool" aria-label=${`账号「${a.name}」的更多操作`} onClick=${e => openMenu(e, more(a))}><${Icon} name="more" size=${16}/></button>`}</div>
-        ${l && !l.done && html`<${SigningIn} b=${b} id=${a.id} login=${l}/>`}
-        ${l?.problem && html`<p class="muted">${l.problem}</p>`}</div>`
+  return html`<div class="logins">
+    <h4>账号</h4>
+    ${!list && html`<p class="faint">正在看登录的是谁…</p>`}
+    ${list && list.map(a => {
+      const l = logins[b.id + '/' + a.id], signing = l && !l.done
+      return html`<div key=${a.id} class="login">
+        <div class="login-head">
+          <button role="radio" aria-checked=${a.active} disabled=${!a.active && !a.who} onClick=${() => use(a)} title=${a.active ? '正在用这个账号' : a.who ? '换成这个账号' : ''}>
+            <i></i><span><b>${a.name}</b><small>${a.problem || a.who || (signing ? '正在登录' : '还没登录')}</small></span></button>
+          ${!a.who && !signing && html`<button class="quiet" onClick=${() => sign(a)}>登录</button>`}
+          ${a.id && html`<button class="tool" aria-label=${`账号「${a.name}」的更多操作`} data-tip="更多" onClick=${e => openMenu(e, more(a))}><${Icon} name="more" size=${16}/></button>`}
+        </div>
+        ${signing && html`<${SigningIn} b=${b} id=${a.id} login=${l}/>`}
+        ${l?.problem && html`<p class="muted login-problem">${l.problem}</p>`}
+      </div>`
     })}
-    <button class="quiet add-login" onClick=${add}><${Icon} name="plus" size=${14}/>加一个账号</button>
+    <button class="add-login" onClick=${add}><${Icon} name="plus" size=${14}/>加一个账号</button>
   </div>`
 }
 
+// Provider 是一家的卡：额度在最上面，账号在下面。
 function Provider({ b }) {
   const q = store.state.quotas?.[b.id]
-  const [busy, setBusy] = useState(false)
-  const load = async yes => { setBusy(true); await act('quota', { id: b.id, yes }); setBusy(false) }
-  useEffect(() => { if (b.metered) load(false) }, [])
-  return html`<div class="provider" aria-label=${b.name}>
-    <div class="provider-head"><h3>${b.name}</h3>${q?.plan && html`<small>${q.plan}</small>`}<span class="spacer"></span>
-      ${b.metered && html`<button class="tool" disabled=${busy} aria-label=${`重新查 ${b.name} 的额度`} data-tip="重新查" onClick=${() => load(true)}><${Icon} name="fresh" size=${16}/></button>`}</div>
-    ${q?.windows?.length ? q.windows.map(w => html`<${Meter} key=${w.name} w=${w}/>`) : b.metered && html`<p class="faint">${busy ? '正在查…' : q?.problem || '还没查到'}</p>`}
+  const windows = (q?.windows || []).slice().sort((x, y) => y.used - x.used) // 最紧的在前
+  return html`<article class=${'quota' + (ui.busy ? ' busy' : '')} aria-label=${b.name}>
+    <header class="quota-head"><h3>${b.name}</h3>${q?.plan && html`<small class="plan">${q.plan}</small>`}</header>
+    ${b.metered && (windows.length
+      ? html`${windows.map((w, i) => i ? html`<div class="quota-row" key=${w.name}><span>${w.name}</span><${Meter} w=${w}/><b>${Math.round(live(w).used)}%</b><small>${gone(w.resets) ? '' : left(w.resets)}</small></div>` : html`<${Hero} key=${w.name} w=${w}/>`)}`
+      : html`<p class="quota-empty">${ui.busy && !q ? '正在查…' : q?.problem || '还没查到'}</p>`)}
     ${b.accounts && html`<${Logins} b=${b}/>`}
-  </div>`
+  </article>`
+}
+
+// 用量：每个 bot 今天和近 7 天用掉多少，用得多的在前，条子按最多的那个算长短。
+function Spent({ used }) {
+  const sum = t => t.in + t.out
+  const total = k => used.reduce((n, u) => n + sum(u[k]), 0)
+  const most = Math.max(1, ...used.map(u => sum(u.week)))
+  return html`<section class=${'inset spent-in' + (ui.busy ? ' busy' : '')} aria-label="每个 bot 用了多少">
+    <table class="spent"><thead><tr><th>每个 bot 用了多少</th><th></th><th>今天</th><th>近 7 天</th></tr></thead><tbody>
+      ${used.map(u => html`<tr key=${u.botId}>
+        <td><span><${Avatar} id=${u.botId} size=${22}/>${bot(u.botId)?.name}</span></td>
+        <td class="share" title=${`近 7 天：读 ${many(u.week.in)}（其中缓存 ${many(u.week.cached)}），写 ${many(u.week.out)}`}><i style=${`width:${Math.max(2, sum(u.week) / most * 100)}%`}></i></td>
+        <td>${many(sum(u.today))}</td><td>${many(sum(u.week))}</td></tr>`)}
+    </tbody></table>
+    <p class="inset-note">今天共 ${many(total('today'))}，近 7 天共 ${many(total('week'))}，单位是 token，读和写加在一起。缓存里的也算，通常占大头，但便宜得多。</p>
+  </section>`
 }
 
 export function Accounts() {
-  const [used, setUsed] = useState(null)
-  useEffect(() => { act('usage', {}).then(u => Array.isArray(u) && setUsed(u)) }, [])
+  useStore()
+  // 进来查一次，之后每分钟看一眼要不要重查（查过的两分钟内不重复查）。
+  useEffect(() => {
+    // 第一回查不到要说出来；之后在后台悄悄重查，不说。
+    const load = async tell => {
+      const ask = tell ? act : (m, a) => call(m, a).catch(() => {})
+      await Promise.all(metered().map(b => ask('quota', { id: b.id, yes: false })))
+      const u = await ask('usage', {})
+      if (Array.isArray(u)) store.usage = u
+      ui.at = Date.now()
+      changed()
+    }
+    load(true)
+    const timer = setInterval(() => load(false), 60000)
+    return () => clearInterval(timer)
+  }, [])
   const list = store.state.backends.filter(b => b.found && (b.metered || b.accounts))
-  const sum = t => t.in + t.out
-  return html`<div class="accounts">
-    ${list.map(b => html`<${Provider} key=${b.id} b=${b}/>`)}
-    ${!list.length && html`<p class="faint">本机还没有能查额度的后端。</p>`}
-    ${used?.length > 0 && html`<div class="provider"><div class="provider-head"><h3>每个 bot 用了多少</h3></div>
-      <table class="spent"><thead><tr><th></th><th>今天</th><th>近 7 天</th></tr></thead><tbody>
-      ${used.map(u => html`<tr key=${u.botId} title=${`近 7 天：读 ${many(u.week.in)}（其中缓存 ${many(u.week.cached)}），写 ${many(u.week.out)}`}><td><span><${Avatar} id=${u.botId} size=${20}/>${bot(u.botId)?.name}</span></td><td>${many(sum(u.today))}</td><td>${many(sum(u.week))}</td></tr>`)}
-      </tbody></table><p class="faint">单位是 token，读和写加在一起。缓存里的也算，通常占大头，但便宜得多。</p></div>`}
-    <p class="faint">登录由各家命令行自己保存，应用不读取密钥。正在干的活用完原来的账号，下一轮才换。</p>
-  </div>`
+  const used = store.usage
+  return html`<div class="quota-grid">${list.map(b => html`<${Provider} key=${b.id} b=${b}/>`)}
+      </div>
+    ${!list.length && html`<div class="inset blank"><p>本机还没有能查额度的后端。</p><p class="faint">装好并登录 Claude Code、Codex 或 Antigravity 的命令行后，这里会显示各家还剩多少。</p></div>`}
+    ${used?.length > 0 && html`<${Spent} used=${used}/>`}
+    <p class="inset-note">登录由各家命令行自己保存，应用不读取密钥。正在干的活用完原来的账号，下一轮才换。</p>`
 }

@@ -160,6 +160,11 @@ function Info({ c }) {
       <p class="faint path">${b.workdir}</p>
     </div>`
   }
+  const clearHistory = async () => {
+    const scope = c.parent ? '这个话题' : '本群主会话'
+    if (!await confirm('清空聊天记录', `永久删除「${c.name}」的全部消息？只清空${scope}，保留群成员、任务、成果和其他话题。此操作无法撤销。`, '清空', true)) return
+    if (await act('clearGroupHistory', { chatId: c.id, before: c.lastSeq })) toast('聊天记录已清空', 'ok')
+  }
   const remove = async () => {
     if (await confirm('解散群聊', `解散「${c.name}」？群里的聊天记录和任务会删掉，成员不受影响。`, '解散', true)) act('deleteGroup', { id: c.id })
   }
@@ -168,7 +173,9 @@ function Info({ c }) {
       <${Avatar} id=${id} size=${34} mood=${moodOf(id)} live=${true} watch=${true}/>
       <span><b>${bot(id).name}</b><small>${id === c.leader ? '牵头 · ' : ''}${bot(id).intro}</small></span>
     </button>`)}
-    <div class="links"><button onClick=${() => set({ modal: { type: 'works', chatId: c.id } })}>这里的成果<${Icon} name="right" size=${14}/></button></div>
+    <div class="links"><button onClick=${() => set({ modal: { type: 'works', chatId: c.id } })}>这里的成果<${Icon} name="right" size=${14}/></button>
+      ${!store.phone && html`<button disabled=${!c.lastSeq} onClick=${clearHistory}>清空聊天记录<${Icon} name="right" size=${14}/></button>`}
+    </div>
     ${!store.phone && html`<div class="actions"><button onClick=${() => set({ modal: { type: 'group', id: c.parent || c.id } })}>编辑群聊</button>${!c.parent && html`<button class="quiet" onClick=${remove}>解散</button>`}</div>
     <${Forget} c=${c}/>`}
     <p class="faint">不点名时由牵头的回答；@名字 找某一个，@所有人 每个都回答。</p>

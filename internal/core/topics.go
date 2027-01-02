@@ -184,3 +184,40 @@ func (c *Core) DeleteFolder(id string) error {
 		return nil
 	})
 }
+
+// ClearGroupHistory 仅清当前会话。确认期间收到新消息时要求重新确认。
+func (c *Core) ClearGroupHistory(id string, lastSeq int64) error {
+	return c.do(func(b *batch) error {
+		ch := c.chats[id]
+		if ch == nil || ch.Kind != model.Group {
+			return errors.New("这个群不存在了")
+		}
+		if ch.LastSeq != lastSeq {
+			return errors.New("聊天记录已更新，请查看后重新确认")
+		}
+		for _, r := range c.runs {
+			if r.ChatID == id && (r.Status == model.Running || r.Status == model.Queued || r.Status == model.Held) {
+				return errors.New("成员还有工作未结束，请完成或停止后再清空")
+			}
+		}
+		for _, card := range c.cards {
+			if card.ChatID == id {
+				return errors.New("请先处理当前聊天里的待确认事项")
+			}
+		}
+		if lastSeq == 0 {
+			return nil
+		}
+		for key := range c.sessions {
+			if strings.HasPrefix(key, "chat:"+id+":") {
+				delete(c.sessions, key)
+				b.del("session", key)
+			}
+		}
+		b.wipe = append(b.wipe, id)
+		ch.ClearedSeq = lastSeq
+		ch.LastSeq, ch.ReadSeq, ch.Preview, ch.LastAt = 0, 0, "", ch.Created
+		b.put("chat", id, ch)
+		return nil
+	})
+}

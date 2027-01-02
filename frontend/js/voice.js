@@ -4,6 +4,8 @@ import { store, act } from './store.js'
 const Browser = window.SpeechRecognition || window.webkitSpeechRecognition
 
 export const canListen = () => !store.phone && (store.voice || !store.host && !!Browser)
+// 网页版靠浏览器自己的识别，有没有全看浏览器。
+export const browserVoice = () => !store.phone && !store.voice && !!Browser
 
 const why = { 'not-allowed': '没有麦克风权限，在浏览器里允许一下', 'service-not-allowed': '这个浏览器不让用语音识别', 'audio-capture': '没找到麦克风', 'no-speech': '没听到声音', network: '语音识别连不上网络' }
 
