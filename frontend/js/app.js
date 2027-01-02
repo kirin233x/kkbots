@@ -83,10 +83,10 @@ function App() {
   const count = store.state && waiting().length
   useEffect(() => { document.title = count ? `(${count}) kkbots` : 'kkbots' }, [count])
 
-  // 弹窗收起的瞬间就把焦点还给输入框，不等退场播完。
+  // 桌面收起弹窗就能接着打字。手机上别抢焦点，否则点搜索结果也会弹出键盘，拦住返回键。
   const behind = !!(store.modal || store.confirm || store.create)
   useEffect(() => {
-    if (!behind && document.activeElement?.closest('.leaving')) document.querySelector('.composer textarea')?.focus({ preventScroll: true })
+    if (!store.phone && !behind && document.activeElement?.closest('.leaving')) document.querySelector('.composer textarea')?.focus({ preventScroll: true })
   }, [behind])
 
   useEffect(() => { if (store.phone) startPhone() }, [store.phone])
