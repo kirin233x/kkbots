@@ -6,14 +6,17 @@ import UserNotifications
 /// 整个应用只有一条和电脑的连接。
 final class Hub: NSObject, LinkEventsProtocol {
     static let shared = Hub()
-    lazy var link: LinkComputer = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("link")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return LinkConnect(dir.path, SafeVault(), self)!
-    }()
+    private(set) var link: LinkComputer!
     let work = DispatchQueue(label: "link", attributes: .concurrent)
     private let paths = NWPathMonitor()
     var onGone: (() -> Void)?
+
+    override private init() {
+        super.init()
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("link")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        link = LinkConnect(dir.path, SafeVault(), self)
+    }
 
     func watchNetwork() {
         var first = true
@@ -65,6 +68,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var rest = UIBackgroundTaskIdentifier.invalid
 
     func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options o: UIScene.ConnectionOptions) {
         guard let s = scene as? UIWindowScene else { return }
@@ -84,7 +88,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     // 刚切到后台时多撑一会儿，正好做完的那件还能通知到。
     func sceneDidEnterBackground(_: UIScene) {
-        var task = UIBackgroundTaskIdentifier.invalid
-        task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+        rest = UIApplication.shared.beginBackgroundTask { [weak self] in
+            guard let self else { return }
+            UIApplication.shared.endBackgroundTask(self.rest)
+            self.rest = .invalid
+        }
     }
 }

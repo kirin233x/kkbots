@@ -178,8 +178,18 @@ const phones = {
     await d.close()
   },
   async ios() {
+    const sim = (...a) => execFileSync('xcrun', ['simctl', ...a], { encoding: 'utf8' })
+    const project = ['-project', path.join(repo, 'mobile/ios/kkbots.xcodeproj'), '-scheme', 'kkbots', '-destination', process.env.DEST || 'platform=iOS Simulator,name=iPhone 16', '-derivedDataPath', path.join(repo, 'build/ios')]
+    execFileSync('xcodebuild', ['build-for-testing', '-quiet', ...project], { stdio: 'inherit' })
+    // 先单独打开看一眼，测试框架自己出问题时分得清。
+    sim('install', 'booted', path.join(repo, 'build/ios/Build/Products/Debug-iphonesimulator/kkbots.app'))
+    sim('launch', 'booted', 'com.kirin233x.kkbots')
+    await rest(5000)
+    sim('io', 'booted', 'screenshot', path.join(shots, 'ios-0-open.png'))
+    sim('terminate', 'booted', 'com.kirin233x.kkbots')
+    ok('应用打得开')
     const { link } = await api('pairPhone')
-    const code = await new Promise(r => spawn('xcodebuild', ['test', '-project', path.join(repo, 'mobile/ios/kkbots.xcodeproj'), '-scheme', 'kkbots', '-destination', process.env.DEST || 'platform=iOS Simulator,name=iPhone 16', '-derivedDataPath', path.join(repo, 'build/ios'), '-quiet'],
+    const code = await new Promise(r => spawn('xcodebuild', ['test-without-building', ...project, '-test-timeouts-enabled', 'YES', '-maximum-test-execution-time-allowance', '480'],
       { stdio: 'inherit', env: { ...process.env, TEST_RUNNER_KKBOTS_LINK: link, TEST_RUNNER_KKBOTS_SHOTS: shots } }).on('exit', r))
     ok('iPhone 模拟器里走完一遍', code === 0)
   },
