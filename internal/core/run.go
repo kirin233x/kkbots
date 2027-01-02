@@ -470,7 +470,7 @@ func (o *observer) Reset() {
 func (o *observer) Log(line string) { o.c.log(o.a.runID, line) }
 
 func (o *observer) env() policy.Env {
-	return policy.Env{Workdir: o.bot.Workdir, Origin: o.a.origin, DataDir: o.c.opt.DataDir, BotDir: o.c.botDir(o.bot.ID), Home: homeOf(o.c.opt.BaseEnv), ToolBin: o.c.opt.ToolBin}
+	return policy.Env{Workdir: o.bot.Workdir, Origin: o.a.origin, DataDir: o.c.opt.DataDir, BotDir: o.c.botDir(o.bot.ID), Home: homeOf(o.c.opt.BaseEnv), Temp: tempOf(o.c.opt.BaseEnv), ToolBin: o.c.opt.ToolBin}
 }
 
 // short 把活动那一行里的长路径缩短。
@@ -898,6 +898,16 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+// tempOf 是系统给用户的临时目录。macOS 上在 /var/folders 里，每个用户不一样。
+func tempOf(env []string) string {
+	for _, k := range []string{"TMPDIR", "TEMP", "TMP"} {
+		if v := backend.GetEnv(env, k); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func homeOf(env []string) string {

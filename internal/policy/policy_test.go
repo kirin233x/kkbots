@@ -1,12 +1,13 @@
 package policy
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
 
 func TestCheck(t *testing.T) {
-	root := t.TempDir()
+	root := outside(t)
 	e := Env{
 		Workdir: filepath.Join(root, "work"),
 		DataDir: filepath.Join(root, "data"),
@@ -82,7 +83,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestPatch(t *testing.T) {
-	root := t.TempDir()
+	root := outside(t)
 	e := Env{Workdir: root + "/work", DataDir: root + "/data", BotDir: root + "/data/bots/me", Home: root}
 	for text, want := range map[string]struct {
 		action  Action
@@ -106,7 +107,7 @@ func TestPatch(t *testing.T) {
 
 // 在独立副本里干活时，原目录只能看不能改。
 func TestCopyOnly(t *testing.T) {
-	root := t.TempDir()
+	root := outside(t)
 	e := Env{Workdir: root + "/copies/1/sub", Origin: root + "/proj", DataDir: root + "/data", BotDir: root + "/data/bots/a", Home: root + "/home"}
 	for command, want := range map[string]Action{
 		"echo x > " + root + "/proj/a":                             Deny,
@@ -204,4 +205,49 @@ func TestBeyond(t *testing.T) {
 			t.Errorf("%s", cmd)
 		}
 	}
+}
+
+// 删临时文件不打扰用户；借着临时目录删别的照样要问。
+func TestScratch(t *testing.T) {
+	e := Env{Workdir: "/w", DataDir: "/d", BotDir: "/d/bots/a", Home: "/h", Temp: "/var/folders/ab/T/"}
+	for cmd, want := range map[string]Action{
+		"rm -rf /tmp/build": Allow, "rm /private/tmp/x.log": Allow, "rm -rf /var/tmp/x": Allow, "rm -rf /var/folders/ab/T/go-1": Allow, "rm -rf \"$TMPDIR/x\"": Allow, "rm -rf ${TMPDIR:-/tmp}/x": Allow,
+		"rm -rf /tmp/kkbots-*": Allow, "cd /tmp/x && rm -rf out": Allow, "find /tmp/x -name '*.o' -delete": Allow, "mv /tmp/a .": Allow,
+		`d=$(mktemp -d); cd "$d" && make; rm -rf "$d"`: Allow, "T=`mktemp`; rm $T": Allow, `export D=$(mktemp -d); rm -rf "$D/sub"`: Allow, `d=$(mktemp -d /tmp/x.XXXX)/in; rm -rf $d`: Allow, `d=$(mktemp -d -t foo); rm -rf $d`: Allow,
+		"rm -rf /tmp": Ask, "rm -rf /tmp/": Ask, "rm -rf /tmp/*": Ask, "rm -rf /tmp/a*": Ask, "rm -rf $TMPDIR": Ask, "rm -rf /tmp/../etc": Ask, "rm -rf /tmpfoo": Ask, "rm -rf /var/folders": Ask,
+		`d=$(pwd); rm -rf $d`: Ask, `mktemp; d=$(cat f); rm -rf $d`: Ask, `d=$(mktemp -d -p ~); rm -rf $d`: Ask, `d=$(mktemp -d ./x.XXX); rm -rf $d`: Ask, `d=$(mktemp -d); rm -rf $d ~/Documents`: Ask, `d=$(mktemp -d); rm -rf $d/../../etc`: Ask,
+	} {
+		if got := Check(Call{Tool: "Bash", Command: cmd}, e).Action; got != want {
+			t.Errorf("%s: %s", cmd, got)
+		}
+	}
+	// 链接指到外面去的，看它真正指的地方。
+	link := t.TempDir() + "/link"
+	if err := os.Symlink("/etc", link); err != nil {
+		t.Skip(err)
+	}
+	if Check(Call{Tool: "Bash", Command: "rm -rf " + link + "/hosts"}, e).Action != Ask {
+		t.Error("跟着链接删到外面去了")
+	}
+	e.Workdir = t.TempDir() + "/proj"
+	for _, cmd := range []string{"rm -rf " + e.Workdir, "rm -rf " + e.Workdir + "/.."} {
+		if Check(Call{Tool: "Bash", Command: cmd}, e).Action != Ask {
+			t.Error("工作目录在临时目录里也不能整个删", cmd)
+		}
+	}
+}
+
+// outside 给一个不在临时目录里的地方。临时目录里的东西删起来不用问，测不出来。
+func outside(t *testing.T) string {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	_ = os.MkdirAll(base, 0o700)
+	dir, err := os.MkdirTemp(base, "kkbots-policy-")
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }

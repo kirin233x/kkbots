@@ -141,6 +141,11 @@ func TestDoneInOneGo(t *testing.T) {
 	}
 }
 
+func waitingRetry(h *harness) bool {
+	runs := h.c.State().Runs
+	return len(runs) == 1 && runs[0].Status == model.Queued && !runs[0].After.IsZero()
+}
+
 // 出错自己再试，额度用完等恢复，重启不丢；试够了才叫用户。
 func TestRetryOvernight(t *testing.T) {
 	var fails atomic.Int32
@@ -160,7 +165,7 @@ func TestRetryOvernight(t *testing.T) {
 	dm := "dm-" + h.bot("开发").ID
 	h.c.keepQuota("claude/", backend.Quota{Windows: []backend.Window{{Name: "5 小时", Used: 100, Resets: at("2027-01-03 01:30")}}})
 	must(t, h.c.Send(dm, "直接搞完，别问我"))
-	h.wait("记下一会儿再试", func() bool { return fails.Load() == 1 && len(h.c.State().Runs) == 1 })
+	h.wait("记下一会儿再试", func() bool { return fails.Load() == 1 && waitingRetry(h) })
 	h.c.Close()
 	h.open()
 	time.Sleep(1200 * time.Millisecond)
@@ -170,7 +175,7 @@ func TestRetryOvernight(t *testing.T) {
 		t.Fatal("额度没恢复不要试", fails.Load())
 	}
 	k.set("2027-01-03 01:32")
-	h.wait("恢复后再试", func() bool { return fails.Load() == 2 && len(h.c.State().Runs) == 1 })
+	h.wait("恢复后再试", func() bool { return fails.Load() == 2 && waitingRetry(h) })
 	k.set("2027-01-03 03:00")
 	h.wait("做完收工", func() bool { return h.digest(dm) != nil })
 	if h.cards("") != 0 {

@@ -63,6 +63,7 @@ type Env struct {
 	DataDir string // 应用数据目录
 	BotDir  string // 这个 bot 自己的文件夹
 	Home    string
+	Temp    string // 系统给这个用户的临时目录，没有就空着
 	ToolBin string // kkbots 可执行文件
 }
 
@@ -105,7 +106,7 @@ func Check(c Call, e Env) Verdict {
 	v := check(c, e)
 	for _, f := range c.Edits {
 		w := check(Call{Tool: "write", Path: f.Path}, e)
-		if p := resolve(f.Path, e.Workdir, e); f.Delete && w.Action == Allow && !within(p, e.BotDir) && !within(p, e.Workdir) {
+		if p := resolve(f.Path, e.Workdir, e); f.Delete && w.Action == Allow && !within(p, e.BotDir) && !within(p, e.Workdir) && !e.scratch(f.Path, e.Workdir) {
 			w.Action, w.Category = Ask, CatDelete
 		}
 		rank := map[Action]int{Allow: 0, Ask: 1, Deny: 2}
@@ -194,6 +195,11 @@ func resolve(p, cwd string, e Env) string {
 	for _, v := range []string{"$HOME", "${HOME}"} {
 		p = strings.ReplaceAll(p, v, e.Home)
 	}
+	if e.Temp != "" {
+		for _, v := range []string{"${TMPDIR:-/tmp}", "${TMPDIR}", "$TMPDIR"} {
+			p = strings.ReplaceAll(p, v, strings.TrimRight(e.Temp, "/"))
+		}
+	}
 	if strings.Contains(p, "$") {
 		return ""
 	}
@@ -256,6 +262,7 @@ type shellState struct {
 	network bool
 	secrets bool
 	vars    map[string]string // 命令里自己定义的变量
+	made    bool              // 上一条是在临时目录里 mktemp
 }
 
 var variable = regexp.MustCompile(`\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))`)
@@ -336,12 +343,16 @@ func (s *shellState) command(c simple, depth int) {
 
 func (s *shellState) single(c simple, depth int) {
 	c.words, c.reads, c.writes = s.expandAll(c.words), s.expandAll(c.reads), s.expandAll(c.writes)
-	words := c.words
+	words, made := c.words, s.made
+	s.made = len(words) > 0 && s.mktemp(words)
 	set := func(w string) {
 		if s.vars == nil {
 			s.vars = map[string]string{}
 		}
 		name, value, _ := strings.Cut(w, "=")
+		if made && (value == "$" || strings.HasPrefix(value, "$/")) { // d=$(mktemp -d)
+			value = "/tmp/mktemp-result" + value[1:]
+		}
 		s.vars[name] = value
 	}
 	var assigned []string
@@ -446,6 +457,7 @@ func (s *shellState) single(c simple, depth int) {
 			p := resolve(a, s.cwd, s.env)
 			switch {
 			case p != "" && within(p, s.env.BotDir):
+			case s.env.scratch(a, s.cwd): // 临时文件随便删
 			case p == "" || !within(p, s.env.Workdir) || p == realPath(s.env.Workdir):
 				s.ask(CatDelete)
 			}
@@ -692,10 +704,60 @@ func Beyond(c Call, e Env) bool {
 			continue
 		}
 		p = resolve(p, e.Workdir, e)
-		if p == "" || within(p, e.Workdir) || within(p, e.BotDir) || strings.HasPrefix(p, "/dev/") || strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/bin/") || strings.HasPrefix(p, "/opt/homebrew/") || within(p, "/tmp") || within(p, "/private/tmp") {
+		if p == "" || within(p, e.Workdir) || within(p, e.BotDir) || strings.HasPrefix(p, "/dev/") || strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/bin/") || strings.HasPrefix(p, "/opt/homebrew/") || e.inTemp(p) {
 			continue
 		}
 		return true
 	}
 	return false
+}
+
+// inTemp 说一个地方在不在临时目录里。临时目录本身不算。
+func (e Env) inTemp(p string) bool {
+	for _, dir := range []string{"/tmp", "/private/tmp", "/var/tmp", e.Temp} {
+		if dir != "" && within(p, dir) && p != realPath(filepath.Clean(dir)) {
+			return true
+		}
+	}
+	return false
+}
+
+// scratch 说删这个是不是只动了临时文件。整个临时目录、/tmp/* 这种一锅端的不算，
+// 工作目录、应用数据碰巧放在临时目录里时也不算。
+func (e Env) scratch(word, cwd string) bool {
+	p := resolve(word, cwd, e)
+	if i := strings.IndexAny(word, "*?["); i >= 0 && !e.inTemp(p) {
+		// /tmp/build-* 说清了删谁，/tmp/* 没有。
+		if name := filepath.Base(word[:i] + "x"); len(name) < 4 {
+			return false
+		}
+		p = resolve(word[:i]+"x", cwd, e)
+	}
+	if p == "" || !e.inTemp(p) || within(p, e.Home) {
+		return false
+	}
+	for _, mine := range []string{e.Workdir, e.Origin, e.DataDir, e.Home} {
+		if mine != "" && within(realPath(filepath.Clean(mine)), p) {
+			return false
+		}
+	}
+	return true
+}
+
+// mktemp 说这条命令是不是在临时目录里建了个东西。
+func (s *shellState) mktemp(words []string) bool {
+	if filepath.Base(words[0]) != "mktemp" {
+		return false
+	}
+	named := slices.Contains(words, "-t")
+	for _, w := range words[1:] {
+		switch {
+		case strings.HasPrefix(w, "-p") || strings.HasPrefix(w, "--tmpdir="):
+			return false
+		case strings.HasPrefix(w, "-") || named:
+		case !s.env.inTemp(resolve(w, s.cwd, s.env)):
+			return false
+		}
+	}
+	return true
 }

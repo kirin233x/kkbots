@@ -189,7 +189,7 @@ func (c *Core) LookAround(id string) (Look, error) {
 	cp, be, u := *bot, c.opt.Backends[bot.Backend], c.lookOf(id)
 	req := backend.Request{Model: bot.Model, Effort: bot.Effort, Workdir: bot.Workdir, Binary: c.settings.Paths[bot.Backend], ReadOnly: true,
 		Env: append(c.envFor(bot.Backend), "KKBOTS_BIN="+c.opt.ToolBin), Trigger: "看一圈"}
-	env := policy.Env{Workdir: bot.Workdir, DataDir: c.opt.DataDir, BotDir: c.botDir(id), Home: homeOf(c.opt.BaseEnv), ToolBin: c.opt.ToolBin}
+	env := policy.Env{Workdir: bot.Workdir, DataDir: c.opt.DataDir, BotDir: c.botDir(id), Home: homeOf(c.opt.BaseEnv), Temp: tempOf(c.opt.BaseEnv), ToolBin: c.opt.ToolBin}
 	var open []string
 	for _, t := range c.tasks {
 		if ch := c.chats[t.ChatID]; ch != nil && slices.Contains(ch.Members, id) {
