@@ -72,8 +72,8 @@ export function set(patch) {
   if ('chat' in patch) save('chat', patch.chat)
   if ('panel' in patch) save('panel', patch.panel === 'activity' ? null : patch.panel)
   if ('folded' in patch) save('folded', patch.folded)
-  // 弹窗要马上画出来，不然紧跟着打的字会丢。
-  if (patch.modal || patch.create || patch.confirm || patch.menu) listeners.forEach(f => f())
+  // 会话和弹窗切换不能等下一帧，紧接着的输入可能还会进上一个会话。
+  if ('chat' in patch || patch.modal || patch.create || patch.confirm || patch.menu) listeners.forEach(f => f())
   else changed()
 }
 

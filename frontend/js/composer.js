@@ -25,7 +25,7 @@ function slashAt(text, caret) {
 export function Composer({ c, busy }) {
   const [text, setText] = useState(draft(c.id))
   const [popup, setPopup] = useState(null)
-  const [sending, setSending] = useState(false)
+  const sending = useRef(new Set())
   const box = useRef()
   const shell = useRef()
   const under = useRef()
@@ -52,7 +52,7 @@ export function Composer({ c, busy }) {
     })
     box.current.focus()
   }
-  useEffect(() => hush, [c.id])
+  useLayoutEffect(() => hush, [c.id])
 
   const tall = useRef(0)
   useLayoutEffect(() => {
@@ -65,16 +65,18 @@ export function Composer({ c, busy }) {
   }, [text])
 
   // 换会话时换草稿，输入框本身不重建，才能滑到新位置。
-  useLayoutEffect(() => { setText(draft(c.id)); setPopup(null) }, [c.id])
+  const asked = useRef(0)
+  useLayoutEffect(() => { asked.current++; setText(draft(c.id)); setPopup(null) }, [c.id])
   useEffect(() => { if (matchMedia('(pointer: fine)').matches && !store.modal && !store.create) box.current.focus({ preventScroll: true }) }, [c.id])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const fill = e => { update(e.detail); box.current.focus() }
     window.addEventListener('kkbots:fill', fill)
     return () => window.removeEventListener('kkbots:fill', fill)
   }, [c.id])
 
   const update = value => {
+    if (store.chat !== c.id) return
     setText(value)
     draft(c.id, value)
   }
@@ -85,7 +87,6 @@ export function Composer({ c, busy }) {
     return list.filter(x => x.name.toLowerCase().includes(q))
   }
 
-  const asked = useRef(0)
   const refresh = async () => {
     const el = box.current
     const s = slashAt(el.value, el.selectionStart)
@@ -115,10 +116,12 @@ export function Composer({ c, busy }) {
   }
 
   const send = async () => {
-    const value = text.trim()
-    if (!value && !files.length || sending || files.some(f => f.busy)) return
+    // 输入框复用时不能把旧的草稿、引用或附件交给切换后的收件人。
+    if (c.id !== store.chat || store.view !== 'chat' || !box.current) return
+    const value = box.current.value.trim()
+    if (!value && !files.length || sending.current.has(c.id) || files.some(f => f.busy)) return
     hush()
-    setSending(true)
+    sending.current.add(c.id)
     store.launch = { rect: box.current.getBoundingClientRect(), text: value, at: performance.now() }
     animate(shell.current, [{ transform: 'scale(1)' }, { transform: 'scale(.985)' }, { transform: 'scale(1)' }], 420, ease.glide)
     update('')
@@ -127,8 +130,15 @@ export function Composer({ c, busy }) {
     window.dispatchEvent(new CustomEvent('kkbots:sent'))
     delete store.reply[c.id]
     const ok = await act('send', { chatId: c.id, text: value, files: files.map(f => f.id), id: reply?.id || '', detail: reply?.picked || '' })
-    if (!ok) { update(value); store.files[c.id] = files; if (reply) store.reply[c.id] = reply }
-    setSending(false)
+    sending.current.delete(c.id)
+    if (!ok) {
+      // 等待结果时可能已经切走或又写了新消息。只恢复原会话，不覆盖新输入。
+      const restored = [value, draft(c.id)].filter(Boolean).join('\n')
+      draft(c.id, restored)
+      if (c.id === store.chat) setText(restored)
+      store.files[c.id] = [...files, ...pendingFiles(c.id)]
+      if (reply && !store.reply[c.id]) store.reply[c.id] = reply
+    }
   }
 
   const key = e => {
